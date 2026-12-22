@@ -1,7 +1,7 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
 import type {
-  Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, WorkOrder,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
 import { RESOURCE_COLORS } from './shared';
@@ -15,8 +15,15 @@ const copy = <T,>(v: T): T => structuredClone(v);
 
 const ME = ref('u1', 'Alex Beispiel', 'systemuser');
 const USERS = [ME, ref('u2', 'Anna Beispiel', 'systemuser'), ref('u3', 'Jonas Muster', 'systemuser'), ref('t1', 'Service Innendienst', 'team')];
-const ACCOUNTS = [ref('a1', 'Nordwerk Kältetechnik GmbH', 'account'), ref('a2', 'Hotel Seeblick', 'account'), ref('a3', 'Bäckerei Kornfeld KG', 'account')];
+const ACCOUNTS = [ref('a1', 'Nordwerk Kältetechnik GmbH', 'account'), ref('a2', 'Hotel Seeblick', 'account'), ref('a3', 'Bäckerei Kornfeld KG', 'account'), ref('a4', 'Klinik am Paderquell', 'account'), ref('a5', 'Autohaus Lippe', 'account'), ref('a6', 'Fleischerei Emsland', 'account')];
 const CONTACTS = [ref('c1', 'Petra Sommer', 'contact'), ref('c2', 'Ralf Winter', 'contact'), ref('c3', 'Mia Herbst', 'contact')];
+/** Orte der Beispielkunden */
+const SITES: Record<string, { address: string; city: string; lat: number; lon: number }> = {
+  a1: { address: 'Hansastraße 12, 32049 Herford', city: 'Herford', lat: 52.1146, lon: 8.6735 }, a2: { address: 'Parkweg 3, 33602 Bielefeld', city: 'Bielefeld', lat: 52.0203, lon: 8.5325 },
+  a3: { address: 'Mühlenstraße 40, 33330 Gütersloh', city: 'Gütersloh', lat: 51.9066, lon: 8.3785 }, a4: { address: 'Bahnhofstraße 21, 33102 Paderborn', city: 'Paderborn', lat: 51.7139, lon: 8.7421 },
+  a5: { address: 'Lange Straße 55, 32756 Detmold', city: 'Detmold', lat: 51.9363, lon: 8.8792 }, a6: { address: 'Marktplatz 2, 33378 Rheda-Wiedenbrück', city: 'Rheda-Wiedenbrück', lat: 51.8494, lon: 8.3001 },
+};
+const site = (i: number) => ({ account: ACCOUNTS[i].name, accountId: ACCOUNTS[i].id, ...SITES[ACCOUNTS[i].id] });
 const STAGES = ['Identifizieren', 'Recherchieren', 'Beheben'].map((n, i) => ({ id: `s${i}`, name: n }));
 
 const mk = (id: string, n: number, title: string, acc: number, prio: number, status: number, h: number, more: Partial<Ticket> = {}): Ticket => ({
@@ -61,17 +68,25 @@ export class DemoProvider implements DataProvider {
     { id: 'w3', number: '00873', summary: 'Pumpe Spülmaschine tauschen', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Reparatur', account: ACCOUNTS[1], createdOn: ago(3) },
     { id: 'w8', number: '00866', summary: 'Jährliche Wartung Backstube', systemStatus: 690970001, statusName: 'Geplant', type: 'Wartung', account: ACCOUNTS[2], createdOn: ago(90) },
     { id: 'w9', number: '00868', summary: 'Verdichter prüfen', systemStatus: 690970002, statusName: 'In Bearbeitung', type: 'Reparatur', account: ACCOUNTS[0], createdOn: ago(80) },
+    { id: 'w10', number: '00874', summary: 'Kühlzelle taut ab', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Reparatur', account: ACCOUNTS[3], createdOn: ago(26) },
+    { id: 'w11', number: '00875', summary: 'Klimaanlage Werkstatt warten', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Wartung', account: ACCOUNTS[4], createdOn: ago(30) },
+    { id: 'w12', number: '00876', summary: 'Verflüssiger reinigen', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Wartung', account: ACCOUNTS[5], createdOn: ago(44) },
   ];
   private reqs: Requirement[] = [
-    { id: 'r1', name: '00872', duration: 120, workOrder: ref('w2', '00872'), account: 'Bäckerei Kornfeld KG', city: 'Gütersloh', priority: 'Normal', createdOn: ago(20) },
-    { id: 'r2', name: '00873', duration: 60, workOrder: ref('w3', '00873'), account: 'Hotel Seeblick', city: 'Bielefeld', priority: 'Hoch', createdOn: ago(3), from: at(0, 8), to: at(1, 17) },
+    { id: 'r1', name: '00872', duration: 120, workOrder: ref('w2', '00872'), ...site(2), priority: 'Normal', createdOn: ago(20) },
+    { id: 'r2', name: '00873', duration: 60, workOrder: ref('w3', '00873'), ...site(1), priority: 'Hoch', createdOn: ago(3), from: at(0, 8), to: at(1, 17) },
+    { id: 'r3', name: '00874', duration: 90, workOrder: ref('w10', '00874'), ...site(3), priority: 'Hoch', createdOn: ago(26), to: at(2, 17) },
+    { id: 'r4', name: '00875', duration: 60, workOrder: ref('w11', '00875'), ...site(4), priority: 'Normal', createdOn: ago(30) },
+    { id: 'r5', name: '00876', duration: 45, workOrder: ref('w12', '00876'), ...site(5), priority: 'Normal', createdOn: ago(44) },
   ];
-  private res: Resource[] = ['Techniker Nord', 'Techniker Süd', 'Techniker West', 'Technikerin Ost', 'Servicefahrzeug 1'].map((name, i) => ({ id: `t${i}`, name, kind: i === 4 ? 'Ausrüstung' : 'Benutzer', color: RESOURCE_COLORS[i] }));
+  private off: Absence[] = [{ id: 'o1', resourceId: 't2', name: 'Fortbildung', start: at(0, 8), end: at(0, 12) }];
+  private tourList: Tour[] = [];
+  private res: Resource[] = ['Techniker Nord', 'Techniker Süd', 'Techniker West', 'Technikerin Ost', 'Servicefahrzeug 1'].map((name, i) => ({ id: `t${i}`, name, kind: i === 4 ? 'Ausrüstung' : 'Benutzer', person: i < 4, home: [{ lat: 52.0302, lon: 8.5325, label: 'Niederlassung Bielefeld' }, { lat: 51.9032, lon: 8.3858, label: 'Niederlassung Gütersloh' }][i % 2], color: RESOURCE_COLORS[i] }));
   private books: Booking[] = [
-    { id: 'b1', name: '00871', resourceId: 't0', start: at(0, 8), end: at(0, 10, 30), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w1', '00871'), account: 'Hotel Seeblick', city: 'Bielefeld' },
-    { id: 'b2', name: '00868', resourceId: 't1', start: at(0, 9), end: at(0, 12), statusId: 'p3', statusName: 'In Arbeit', phase: PHASE.inProgress, workOrder: ref('w9', '00868'), account: 'Nordwerk Kältetechnik GmbH', city: 'Herford' },
-    { id: 'b3', name: '00866', resourceId: 't1', start: at(0, 11), end: at(0, 13), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w8', '00866'), account: 'Bäckerei Kornfeld KG', city: 'Gütersloh' },
-    { id: 'b4', name: '00860', resourceId: 't3', start: at(1, 7, 30), end: at(1, 11), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w7', '00860'), account: 'Hotel Seeblick', city: 'Bielefeld' },
+    { id: 'b1', name: '00871', resourceId: 't0', start: at(0, 8), end: at(0, 10, 30), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w1', '00871'), ...site(1) },
+    { id: 'b2', name: '00868', resourceId: 't1', start: at(0, 9), end: at(0, 12), statusId: 'p3', statusName: 'In Arbeit', phase: PHASE.inProgress, workOrder: ref('w9', '00868'), ...site(0) },
+    { id: 'b3', name: '00866', resourceId: 't1', start: at(0, 11), end: at(0, 13), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w8', '00866'), ...site(2) },
+    { id: 'b4', name: '00860', resourceId: 't3', start: at(1, 7, 30), end: at(1, 11), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w7', '00860'), ...site(1) },
   ];
 
   async me() { return ME; }
@@ -168,7 +183,7 @@ export class DemoProvider implements DataProvider {
     const number = `00${874 + this.wos.length}`;
     const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticket: ref(n.ticketId, this.t(n.ticketId).title) };
     this.wos.unshift(w);
-    this.reqs.unshift({ id: uid(), name: number, duration: n.duration, workOrder: ref(w.id, number), account: n.account.name, priority: n.priority?.name, ticketId: n.ticketId, createdOn: w.createdOn, from: n.windowStart, to: n.windowEnd });
+    this.reqs.unshift({ id: uid(), name: number, duration: n.duration, workOrder: ref(w.id, number), account: n.account.name, accountId: n.account.id, ...SITES[n.account.id], priority: n.priority?.name, ticketId: n.ticketId, createdOn: w.createdOn, from: n.windowStart, to: n.windowEnd });
     return copy(w);
   }
 
@@ -177,17 +192,32 @@ export class DemoProvider implements DataProvider {
   async bookings(f: string, t: string) { return copy(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
   async bookingDate(id: string) { return this.books.find((b) => b.workOrder?.id === id)?.start; }
   async requirements() { return copy(this.reqs); }
-  async book(r: Requirement, resourceId: string, start: Date, end: Date) {
+  async book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number) {
+    const id = uid();
+    const { account, accountId, city, address, lat, lon, ticketId } = r;
     this.reqs = this.reqs.filter((x) => x.id !== r.id);
-    this.books.push({ id: uid(), name: r.name, resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account: r.account, city: r.city });
+    this.books.push({ id, name: r.name, travel, resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account, accountId, city, address, lat, lon, ticketId });
     const w = this.wos.find((x) => x.id === r.workOrder.id); if (w) Object.assign(w, { systemStatus: 690970001, statusName: 'Geplant' });
+    return id;
   }
-  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date) {
-    Object.assign(this.books.find((x) => x.id === b.id)!, { resourceId, start: start.toISOString(), end: end.toISOString() });
+  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel = b.travel) {
+    Object.assign(this.books.find((x) => x.id === b.id)!, { resourceId, travel, start: start.toISOString(), end: end.toISOString() });
   }
   async setBookingStatus(b: Booking, statusId: string) {
     const s = (await this.bookingStatuses()).find((x) => x.id === statusId)!;
     Object.assign(this.books.find((x) => x.id === b.id)!, { statusId, statusName: s.name, phase: s.phase });
-    if (s.phase === PHASE.canceled && b.workOrder) this.reqs.unshift({ id: uid(), name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000, workOrder: b.workOrder, account: b.account, city: b.city, createdOn: new Date().toISOString() });
+    if (s.phase === PHASE.canceled && b.workOrder) this.reqs.unshift({ id: uid(), name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000 - (b.travel ?? 0), workOrder: b.workOrder, account: b.account, accountId: b.accountId, city: b.city, address: b.address, lat: b.lat, lon: b.lon, createdOn: new Date().toISOString() });
   }
+  async absences(f: string, t: string) { return copy(this.off.filter((o) => o.start < t && o.end > f)); }
+
+  async mapKey(): Promise<string | undefined> { return import.meta.env.VITE_AZURE_MAPS_KEY?.trim() || undefined; }
+  async tours(f: string, t: string) { return copy(this.tourList.filter((x) => x.date >= f && x.date <= t).map((x) => ({ ...x, stopCount: x.stops.length }))); }
+  async tour(id: string) { const t = this.tourList.find((x) => x.id === id); if (!t) throw new Error('Tour nicht gefunden'); return copy(t); }
+  async saveTour(t: Tour) {
+    const saved: Tour = copy({ ...t, id: t.id ?? uid(), stops: t.stops.map((x) => ({ ...x, id: x.id ?? uid() })) });
+    this.tourList = [...this.tourList.filter((x) => x.id !== saved.id), saved];
+    return copy(saved);
+  }
+  async linkStop(stopId: string, bookingId: string) { for (const t of this.tourList) for (const x of t.stops) if (x.id === stopId) x.bookingId = bookingId; }
+  async deleteTour(id: string) { this.tourList = this.tourList.filter((x) => x.id !== id); }
 }

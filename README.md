@@ -1,6 +1,6 @@
 # MODUS Service Center
 
-Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel. Vom Start aus klickt man sich durch die Funktionen, es ist immer nur eine Ansicht zu sehen. Alle Daten liegen in Dataverse, die App bringt keine eigenen Tabellen mit.
+Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel mit Karte und Tourenplanung. Vom Start aus klickt man sich durch die Funktionen, es ist immer nur eine Ansicht zu sehen. Alle Daten liegen in Dataverse. Servicetouren nutzen die Tabellen `modus_tour` und `modus_tourstopp`, gemeinsam mit der Besuchsbericht-App.
 
 ## Funktionen
 
@@ -12,7 +12,9 @@ Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Ti
 | Ticket | Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
 | Kundenanlage | Anlage anheften, wechseln oder entfernen. Details und Historie ansehen. |
 | Aufträge | Alle offenen Arbeitsaufträge, auch ohne Ticket, als Karten nach Stand oder als Liste. Neue entstehen aus dem Ticket und lassen sich direkt einplanen. |
-| Plantafel | Tages- und Wochenansicht. Offene Bedarfe per Drag-and-drop einplanen, Buchungen verschieben, in der Dauer ändern oder stornieren. |
+| Plantafel | Tages- und Wochenansicht. Offene Bedarfe per Drag-and-drop einplanen, Buchungen verschieben, in der Dauer ändern oder stornieren. Vorschläge für freie Termine, Auslastung, Abwesenheiten, Zeitachse mit Zoom und 24 Stunden. |
+| Karte | Offene Aufträge und gebuchte Einsätze auf der Karte. Tour für eine Ressource zusammenstellen, Reihenfolge optimieren, Tag auffüllen, Ankunftszeiten mit Fahrzeit berechnen, als Tour speichern und die Termine buchen. |
+| Touren | Alle Servicetouren der Woche, je Tag eine Spalte. |
 
 ## Entwicklung
 
@@ -44,6 +46,7 @@ npx pa app push
 | `src/App.tsx` | Kopfleiste und Weg durch die Ansichten |
 | `src/sections` | Start, Eingang, Tickets, Aufträge, Plantafel |
 | `src/TicketView.tsx` | Ein Ticket |
+| `src/board` | Karte, Tourenplaner, Fahrstrecke und Zeitplan |
 | `src/components` | Dialoge und Anlagenkarte |
 | `src/data/provider.ts` | Schnittstelle zwischen Oberfläche und Daten |
 | `src/data/dataverse.ts` | Alle Abfragen und Schreibzugriffe in Dataverse |
@@ -56,5 +59,9 @@ npx pa app push
 - **Prozessphasen** stehen fest in `src/config.ts`. Wird ein Prozess in Dynamics geändert, muss die Liste angepasst werden.
 - **Anlage am Ticket** ist das Feld für die primäre Kundenanlage. Weitere über die N:N-Beziehung verknüpfte Anlagen werden nur angezeigt.
 - **Das Ticketfeld `modus_arbeitsauftragerstellen`** setzt die App absichtlich nicht. Es startet einen Workflow, der einen zweiten Arbeitsauftrag anlegen würde.
-- **Die Plantafel** prüft keine Arbeitszeiten, Abwesenheiten oder Qualifikationen. Überschneidungen zeigt sie nebeneinander an.
+- **Die Plantafel** prüft keine Arbeitszeitkalender oder Qualifikationen. Überschneidungen zeigt sie nebeneinander an, bei Abwesenheiten (`msdyn_timeoffrequest`) warnt sie.
+- **Fahrzeiten** liegen wie in Field Service am Anfang der Buchung: Der Beginn ist die Abfahrt, `msdyn_estimatedarrivaltime` die Ankunft.
+- **Karte und Fahrstrecke** kommen von Azure Maps. Der Schlüssel steht in der Umgebungsvariable `modus_AzureMapsKey`; `https://atlas.microsoft.com` muss in der Content Security Policy der Umgebung unter `img-src` und `connect-src` stehen. Ohne Route schätzt die App die Fahrzeit nach Entfernung.
+- **Touren** tragen die Tourart „Servicetour“. Die Nachschlagefelder `modus_RessourceId` (Tour), `modus_ArbeitsauftragId` und `modus_BuchungId` (Tour-Stopp) liegen in der Lösung „Besuchsbericht“. Benutzer brauchen Rechte auf beide Tabellen.
+- **Startort** einer Tour ist die Einstellung an der Ressource: eigene Adresse oder Organisationseinheit. Ohne Startort beginnt die Tour beim ersten Stopp.
 - **E-Mails** lassen sich lesen, aber nicht beantworten.

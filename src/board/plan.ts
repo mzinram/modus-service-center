@@ -1,0 +1,83 @@
+import { BOARD, PHASE } from '../config';
+import type { Absence, Booking, Place, Requirement, Resource } from '../types';
+import { roadMinutes } from './geo';
+
+export const MIN = 60_000;
+export const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+export const atHour = (d: Date, h: number) => { const x = startOfDay(d); x.setHours(h); return x; };
+export const monday = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+export const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export interface Span { start: number; end: number }
+export const spanOf = (b: { start: string; end: string }): Span => ({ start: Date.parse(b.start), end: Date.parse(b.end) });
+/** Begonnene und abgeschlossene Einsätze lassen sich nicht versehentlich verschieben. */
+export const movable = (b: Booking) => b.phase === PHASE.scheduled;
+export const located = <T extends { lat?: number; lon?: number }>(x: T): x is T & { lat: number; lon: number } => x.lat != null && x.lon != null;
+
+/** Frühester Beginn ab `from`, zu dem `length` Minuten zwischen die belegten Zeiten passen */
+export function freeFrom(from: number, length: number, busy: Span[]) {
+  let t = from;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const b of busy) if (b.start < t + length * MIN && b.end > t) { t = b.end; moved = true; }
+  }
+  return t;
+}
+
+export interface Slot { depart: number; arrive: number; end: number }
+/**
+ * Zeitplan einer Tour. Wie in Field Service beginnt eine Buchung mit der Abfahrt, die Fahrzeit gehört also dazu.
+ * Feste Stopps (schon begonnen) behalten ihre Zeit, belegte Zeiten werden übersprungen.
+ */
+export function timetable(start: number, stops: { minutes: number; drive: number; fixed?: Span }[], busy: Span[]): Slot[] {
+  let t = start;
+  return stops.map((s) => {
+    if (s.fixed) { t = Math.max(t, s.fixed.end); return { depart: s.fixed.start, arrive: s.fixed.start, end: s.fixed.end }; }
+    // Ankunft auf volle fünf Minuten aufrunden
+    const at = (d: number) => (s.drive ? Math.ceil((d + s.drive * MIN) / (5 * MIN)) * 5 * MIN : d);
+    let depart = t;
+    for (let next = depart; ; depart = next) { next = freeFrom(depart, (at(depart) - depart) / MIN + s.minutes, busy); if (next === depart) break; }
+    const arrive = at(depart);
+    t = arrive + s.minutes * MIN;
+    return { depart, arrive, end: t };
+  });
+}
+
+export interface Suggestion { resource: Resource; start: Date; travel?: number; minutes: number }
+/** Freie Termine in den nächsten Arbeitstagen, die mit der kürzesten Anfahrt und dem frühesten Tag zuerst. */
+export function suggest(req: Requirement, resources: Resource[], bookings: Booking[], absences: Absence[], from: Date, days: number): Suggestion[] {
+  const minutes = Math.min(req.duration, (BOARD.workEnd - BOARD.workStart) * 60 - 60);
+  const now = Date.now();
+  const found: (Suggestion & { rank: number })[] = [];
+  for (const r of resources) {
+    if (!r.person) continue;
+    const own = bookings.filter((b) => b.resourceId === r.id).sort((a, b) => a.start.localeCompare(b.start));
+    const off = absences.filter((a) => a.resourceId === r.id).map(spanOf);
+    let best: (Suggestion & { rank: number }) | undefined;
+    for (let i = 0; i < days; i++) {
+      const day = addDays(startOfDay(from), i);
+      if (day.getDay() % 6 === 0) continue;
+      const open = Math.max(atHour(day, BOARD.workStart).getTime(), Math.ceil(now / (15 * MIN)) * 15 * MIN);
+      const close = atHour(day, BOARD.workEnd).getTime();
+      const today = own.filter((b) => { const s = spanOf(b); return s.start < close && s.end > open; });
+      const busy = [...today.map(spanOf), ...off];
+      // Möglicher Beginn ist der Tagesanfang oder das Ende eines anderen Einsatzes
+      for (const begin of [open, ...today.map((b) => Date.parse(b.end))]) {
+        const before = own.filter((b) => { const s = spanOf(b); return s.end <= begin && s.end > atHour(day, 0).getTime() && located(b); }).at(-1);
+        const place: Pick<Place, 'lat' | 'lon'> | undefined = before && located(before) ? before : r.home;
+        const travel = place && located(req) ? roadMinutes(place, req) : undefined;
+        if (travel && travel > 180) continue;
+        const total = (travel ?? 0) + minutes;
+        const start = freeFrom(begin, total, busy);
+        if (start !== begin || start + total * MIN > close) continue;
+        if (req.from && start + total * MIN < Date.parse(req.from)) continue;
+        const rank = i * 45 + (travel ?? 600);
+        if (!best || rank < best.rank) best = { resource: r, start: new Date(start), travel, minutes, rank };
+      }
+    }
+    if (best) found.push(best);
+  }
+  return found.sort((a, b) => a.rank - b.rank).slice(0, 4);
+}

@@ -1,6 +1,6 @@
 import type {
-  Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, WorkOrder, WorkOrderOptions,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -56,7 +56,19 @@ export interface DataProvider {
   /** Beginn der letzten Buchung eines Arbeitsauftrags, um in der Plantafel dorthin zu springen */
   bookingDate(workOrderId: string): Promise<string | undefined>;
   requirements(): Promise<Requirement[]>;
-  book(r: Requirement, resourceId: string, start: Date, end: Date): Promise<void>;
-  moveBooking(b: Booking, resourceId: string, start: Date, end: Date): Promise<void>;
+  /** Bucht einen Bedarf und liefert die ID der Buchung. `travel` ist die Fahrzeit in Minuten am Anfang der Buchung. */
+  book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number): Promise<string>;
+  moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel?: number): Promise<void>;
   setBookingStatus(b: Booking, statusId: string): Promise<void>;
+  absences(fromIso: string, toIso: string): Promise<Absence[]>;
+
+  /** Schlüssel für Karte und Fahrstrecke; ohne ihn zeigt die App OpenStreetMap und schätzt die Fahrzeiten */
+  mapKey(): Promise<string | undefined>;
+  /** Servicetouren von Tag bis Tag (JJJJ-MM-TT, beide eingeschlossen) */
+  tours(fromDay: string, toDay: string): Promise<TourHead[]>;
+  tour(id: string): Promise<Tour>;
+  /** Legt die Tour an oder aktualisiert sie und liefert sie mit den IDs der Stopps zurück */
+  saveTour(t: Tour): Promise<Tour>;
+  linkStop(stopId: string, bookingId: string): Promise<void>;
+  deleteTour(id: string): Promise<void>;
 }

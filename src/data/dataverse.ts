@@ -1,10 +1,10 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { PHASE, PROCESSES, WO } from '../config';
+import { MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO } from '../config';
 import type {
-  Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, WorkOrder, WorkOrderOptions,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
 import { RESOURCE_COLORS } from './shared';
@@ -35,6 +35,7 @@ const list = (set: SetName, q: Query) => unwrap(client.retrieveMultipleRecordsAs
 const get = (set: SetName, id: string, q: Query = {}) => unwrap(client.retrieveRecordAsync<Row>(set, id, q));
 const create = (set: SetName, rec: Row) => unwrap(client.createRecordAsync<Row, Row>(set, compact(rec)));
 const update = (set: SetName, id: string, rec: Row) => unwrap(client.updateRecordAsync<Row, Row>(set, id, rec));
+const remove = (set: SetName, id: string) => unwrap(client.deleteRecordAsync(set, id));
 
 const compact = (r: Row) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== ''));
 const s = (v: unknown) => (v == null || v === '' ? undefined : String(v));
@@ -68,6 +69,33 @@ const toWorkOrder = (r: Row): WorkOrder => ({
   id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), systemStatus: n(r.msdyn_systemstatus) ?? 0,
   statusName: label(r, 'msdyn_systemstatus') ?? '–', type: lookup(r, 'msdyn_workordertype')?.name, account: lookup(r, 'msdyn_serviceaccount'),
   asset: lookup(r, 'msdyn_customerasset'), ticket: lookup(r, 'msdyn_servicerequest'), createdOn: String(r.createdon), windowStart: s(r.msdyn_timefrompromised), windowEnd: s(r.msdyn_timetopromised),
+});
+
+/** Ort und Kunde eines Arbeitsauftrags für Tafel und Karte */
+const PLACE_COLS = 'msdyn_workorderid,msdyn_name,msdyn_address1,msdyn_postalcode,msdyn_city,msdyn_latitude,msdyn_longitude,_msdyn_serviceaccount_value,_msdyn_servicerequest_value';
+const place = (wo: Row) => {
+  const account = lookup(wo, 'msdyn_serviceaccount');
+  // 0/0 steht in alten Datensätzen für „nicht geocodiert“
+  const known = !!n(wo.msdyn_latitude) && !!n(wo.msdyn_longitude);
+  return {
+    account: account?.name, accountId: account?.id, city: s(wo.msdyn_city), ticketId: s(wo._msdyn_servicerequest_value),
+    address: [s(wo.msdyn_address1), [s(wo.msdyn_postalcode), s(wo.msdyn_city)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || undefined,
+    lat: known ? n(wo.msdyn_latitude) : undefined, lon: known ? n(wo.msdyn_longitude) : undefined,
+  };
+};
+/** Startort nach der Einstellung an der Ressource: 690970000 eigene Adresse, 690970001 Organisationseinheit */
+const startPlace = (r: Row) => {
+  const user = r.UserId as Row | null, unit = r.msdyn_OrganizationalUnit as Row | null;
+  if (r.msdyn_startlocation === 690970000 && user?.address1_latitude) return { lat: Number(user.address1_latitude), lon: Number(user.address1_longitude), label: s(user.address1_composite)?.split(/[\r\n]+/).slice(0, 2).join(', ') ?? 'Eigene Adresse' };
+  if (r.msdyn_startlocation === 690970001 && unit?.msdyn_latitude) return { lat: Number(unit.msdyn_latitude), lon: Number(unit.msdyn_longitude), label: s(unit.msdyn_name) ?? 'Standort' };
+  return undefined;
+};
+const travelCols = (start: Date, travel?: number): Row => (travel == null ? {} : { msdyn_estimatedtravelduration: Math.round(travel), msdyn_estimatedarrivaltime: new Date(start.getTime() + travel * 60000).toISOString() });
+
+const TOUR_COLS = ['modus_tourid', 'modus_name', 'modus_datum', 'modus_status', 'modus_anzahlstopps', 'modus_distanzkm', 'modus_fahrzeitmin', '_modus_ressourceid_value'];
+const toTour = (r: Row): TourHead => ({
+  id: String(r.modus_tourid), name: s(r.modus_name) ?? 'Tour', date: (s(r.modus_datum) ?? '').slice(0, 10), status: n(r.modus_status) ?? TOUR_PLANNED, resource: lookup(r, 'modus_ressourceid'),
+  stopCount: n(r.modus_anzahlstopps), km: n(r.modus_distanzkm), minutes: n(r.modus_fahrzeitmin),
 });
 
 const ASSET_COLS = [
@@ -397,8 +425,8 @@ export class DataverseProvider implements DataProvider {
 
   // ---------- Plantafel ----------
   async resources(): Promise<Resource[]> {
-    const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
-    return rows.map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
+    const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype', 'msdyn_startlocation'], expand: ['UserId($select=address1_latitude,address1_longitude,address1_composite)', 'msdyn_OrganizationalUnit($select=msdyn_name,msdyn_latitude,msdyn_longitude)'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
+    return rows.map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
   }
   private statuses?: Promise<BookingStatus[]>;
   bookingStatuses() {
@@ -409,8 +437,8 @@ export class DataverseProvider implements DataProvider {
   }
   async bookings(from: string, to: string): Promise<Booking[]> {
     const rows = await list('bookableresourcebookings', {
-      select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', '_resource_value', '_bookingstatus_value'],
-      expand: ['BookingStatus($select=status,msdyn_fieldservicestatus)', 'msdyn_workorder($select=msdyn_workorderid,msdyn_name,msdyn_city,_msdyn_serviceaccount_value)'],
+      select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', 'msdyn_latitude', 'msdyn_longitude', '_resource_value', '_bookingstatus_value'],
+      expand: ['BookingStatus($select=status,msdyn_fieldservicestatus)', `msdyn_workorder($select=${PLACE_COLS})`],
       filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 1000,
     });
     return rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3).map((r) => {
@@ -419,7 +447,7 @@ export class DataverseProvider implements DataProvider {
       return {
         id: String(r.bookableresourcebookingid), name: s(r.name) ?? '–', resourceId: String(r._resource_value), start: String(r.starttime), end: String(r.endtime),
         statusId: status?.id, statusName: status?.name, phase: n((r.BookingStatus as Row | null)?.msdyn_fieldservicestatus) ?? PHASE.scheduled, travel: n(r.msdyn_estimatedtravelduration),
-        workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, account: wo ? lookup(wo, 'msdyn_serviceaccount')?.name : undefined, city: wo ? s(wo.msdyn_city) : undefined,
+        workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, ...(wo ? place(wo) : { lat: n(r.msdyn_latitude), lon: n(r.msdyn_longitude) }),
       };
     });
   }
@@ -430,7 +458,7 @@ export class DataverseProvider implements DataProvider {
   async requirements(): Promise<Requirement[]> {
     const rows = await list('msdyn_resourcerequirements', {
       select: ['msdyn_resourcerequirementid', 'msdyn_name', 'msdyn_duration', 'msdyn_remainingduration', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'msdyn_fromdate', 'msdyn_todate', '_msdyn_priority_value', 'createdon'],
-      expand: ['msdyn_WorkOrder($select=msdyn_workorderid,msdyn_name,msdyn_city,msdyn_systemstatus,_msdyn_serviceaccount_value,_msdyn_servicerequest_value)'],
+      expand: [`msdyn_WorkOrder($select=msdyn_systemstatus,${PLACE_COLS})`],
       filter: `statecode eq 0 and _msdyn_workorder_value ne null and msdyn_Status/msdyn_status eq 690970000 and (msdyn_remainingduration gt 0 or msdyn_WorkOrder/msdyn_systemstatus eq ${WO.unscheduled})`
         + [WO.completed, WO.posted, WO.canceled].map((x) => ` and msdyn_WorkOrder/msdyn_systemstatus ne ${x}`).join(''),
       orderBy: ['createdon desc'], top: 200,
@@ -440,23 +468,93 @@ export class DataverseProvider implements DataProvider {
       return {
         id: String(r.msdyn_resourcerequirementid), name: s(r.msdyn_name) ?? '–', duration: n(r.msdyn_remainingduration) || n(r.msdyn_duration) || 60,
         from: s(r.msdyn_timefrompromised) ?? s(r.msdyn_fromdate), to: s(r.msdyn_timetopromised) ?? s(r.msdyn_todate), workOrder: { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) },
-        account: lookup(wo, 'msdyn_serviceaccount')?.name, city: s(wo.msdyn_city), priority: lookup(r, 'msdyn_priority')?.name, ticketId: s(wo._msdyn_servicerequest_value), createdOn: String(r.createdon),
+        ...place(wo), priority: lookup(r, 'msdyn_priority')?.name, createdOn: String(r.createdon),
       };
     });
   }
-  async book(r: Requirement, resourceId: string, start: Date, end: Date) {
+  async book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number) {
     const status = (await this.bookingStatuses()).find((x) => x.phase === PHASE.scheduled);
     if (!status) throw new Error('In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
+    const id = crypto.randomUUID();
     await create('bookableresourcebookings', {
-      name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000), bookingtype: 1,
+      bookableresourcebookingid: id, ...travelCols(start, travel), name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000), bookingtype: 1,
       'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
       'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder.id), 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', r.id),
     });
+    return id;
   }
-  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date) {
-    const rec: Row = { starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
+  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel = b.travel) {
+    const rec: Row = { ...travelCols(start, travel), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
     if (resourceId !== b.resourceId) rec['Resource@odata.bind'] = bind('bookableresources', resourceId);
     await update('bookableresourcebookings', b.id, rec);
   }
   async setBookingStatus(b: Booking, statusId: string) { await update('bookableresourcebookings', b.id, { 'BookingStatus@odata.bind': bind('bookingstatuses', statusId) }); }
+  /** Ohne Filter auf den Status: Field Service setzt genehmigte Anträge auf „Inaktiv“, offene stehen auf „Aktiv“. */
+  async absences(from: string, to: string): Promise<Absence[]> {
+    const rows = await list('msdyn_timeoffrequests', { select: ['msdyn_timeoffrequestid', 'msdyn_name', 'msdyn_starttime', 'msdyn_endtime', '_msdyn_resource_value', 'mc_typ'], filter: `msdyn_starttime lt ${to} and msdyn_endtime gt ${from}`, top: 500 });
+    return rows.map((r) => ({ id: String(r.msdyn_timeoffrequestid), resourceId: String(r._msdyn_resource_value), name: label(r, 'mc_typ') ?? 'Abwesend', start: String(r.msdyn_starttime), end: String(r.msdyn_endtime) }));
+  }
+
+  // ---------- Karte und Touren ----------
+  private key?: Promise<string | undefined>;
+  mapKey() {
+    return (this.key ??= (async () => {
+      const [def] = await list('environmentvariabledefinitions', { select: ['environmentvariabledefinitionid', 'defaultvalue'], filter: `schemaname eq '${MAP_KEY_VARIABLE}'`, top: 1 });
+      if (!def) return undefined;
+      const [value] = await list('environmentvariablevalues', { select: ['value'], filter: `_environmentvariabledefinitionid_value eq ${String(def.environmentvariabledefinitionid)}`, top: 1 });
+      return s(value?.value) ?? s(def.defaultvalue);
+    })().catch((e) => { this.key = undefined; throw e; }));
+  }
+  async tours(from: string, to: string) {
+    return (await list('modus_tours', { select: TOUR_COLS, filter: `statecode eq 0 and modus_tourart eq ${TOUR_SERVICE} and modus_datum ge ${from} and modus_datum le ${to}`, orderBy: ['modus_datum asc', 'createdon asc'], top: 200 })).map(toTour);
+  }
+  async tour(id: string): Promise<Tour> {
+    const [r, stops] = await Promise.all([
+      get('modus_tours', id, { select: [...TOUR_COLS, 'modus_startadresse', 'modus_startbreite', 'modus_startlaenge', 'modus_optimiert', 'modus_navigationsurl'] }),
+      list('modus_tourstopps', {
+        select: ['modus_tourstoppid', 'modus_name', 'modus_status', '_modus_firmaid_value', '_modus_arbeitsauftragid_value', '_modus_buchungid_value', 'modus_adresse', 'modus_breite', 'modus_laenge', 'modus_fahrzeitmin', 'modus_distanzkm', 'modus_geplanteankunft', 'modus_aufenthaltmin'],
+        filter: `_modus_tourid_value eq ${id} and statecode eq 0`, orderBy: ['modus_reihenfolge asc'], top: 100,
+      }),
+    ]);
+    const lat = n(r.modus_startbreite), lon = n(r.modus_startlaenge);
+    return {
+      ...toTour(r), start: lat != null && lon != null ? { lat, lon, label: s(r.modus_startadresse) ?? 'Start' } : undefined, optimized: r.modus_optimiert === true, url: s(r.modus_navigationsurl),
+      stops: stops.map((x): TourStop => ({
+        id: String(x.modus_tourstoppid), name: s(x.modus_name) ?? '–', status: n(x.modus_status), accountId: s(x._modus_firmaid_value), workOrder: lookup(x, 'modus_arbeitsauftragid'), bookingId: s(x._modus_buchungid_value),
+        address: s(x.modus_adresse), lat: n(x.modus_breite), lon: n(x.modus_laenge), legMinutes: n(x.modus_fahrzeitmin), legKm: n(x.modus_distanzkm), arrival: s(x.modus_geplanteankunft), stay: n(x.modus_aufenthaltmin),
+      })),
+    };
+  }
+  async saveTour(t: Tour): Promise<Tour> {
+    const round = (v: number | undefined, d = 0) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
+    const head: Row = {
+      modus_name: t.name.slice(0, 200), modus_datum: t.date, modus_status: t.status, modus_startadresse: t.start?.label.slice(0, 300) ?? null, modus_startbreite: t.start?.lat ?? null, modus_startlaenge: t.start?.lon ?? null,
+      modus_optimiert: t.optimized, modus_distanzkm: round(t.km, 1), modus_fahrzeitmin: round(t.minutes), modus_anzahlstopps: t.stops.length, modus_navigationsurl: t.url?.slice(0, 2000) ?? null,
+    };
+    if (t.resource) head['modus_RessourceId@odata.bind'] = bind('bookableresources', t.resource.id);
+    const id = t.id ?? crypto.randomUUID();
+    if (t.id) await update('modus_tours', id, head);
+    else await create('modus_tours', { modus_tourid: id, modus_tourart: TOUR_SERVICE, ...head });
+
+    const old = t.id ? await list('modus_tourstopps', { select: ['modus_tourstoppid'], filter: `_modus_tourid_value eq ${id}`, top: 200 }) : [];
+    const kept = new Set(t.stops.map((x) => x.id));
+    for (const o of old) if (!kept.has(String(o.modus_tourstoppid))) await remove('modus_tourstopps', String(o.modus_tourstoppid));
+    const stops: TourStop[] = [];
+    for (const [i, x] of t.stops.entries()) {
+      const rec: Row = {
+        modus_name: x.name.slice(0, 200), modus_reihenfolge: i + 1, modus_adresse: x.address?.slice(0, 300) ?? null, modus_breite: x.lat ?? null, modus_laenge: x.lon ?? null,
+        modus_fahrzeitmin: round(x.legMinutes), modus_distanzkm: round(x.legKm, 1), modus_geplanteankunft: x.arrival ?? null, modus_aufenthaltmin: round(x.stay),
+      };
+      if (x.accountId) rec['modus_FirmaId@odata.bind'] = bind('accounts', x.accountId);
+      if (x.workOrder) rec['modus_ArbeitsauftragId@odata.bind'] = bind('msdyn_workorders', x.workOrder.id);
+      if (x.bookingId) rec['modus_BuchungId@odata.bind'] = bind('bookableresourcebookings', x.bookingId);
+      const stopId = x.id ?? crypto.randomUUID();
+      if (x.id) await update('modus_tourstopps', stopId, rec);
+      else await create('modus_tourstopps', { modus_tourstoppid: stopId, modus_status: STOP_OPEN, 'modus_TourId@odata.bind': bind('modus_tours', id), ...rec });
+      stops.push({ ...x, id: stopId });
+    }
+    return { ...t, id, stops };
+  }
+  async linkStop(stopId: string, bookingId: string) { await update('modus_tourstopps', stopId, { 'modus_BuchungId@odata.bind': bind('bookableresourcebookings', bookingId) }); }
+  async deleteTour(id: string) { await remove('modus_tours', id); }
 }

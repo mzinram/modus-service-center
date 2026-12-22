@@ -92,6 +92,20 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "environmentvariabledefinitions": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "environmentvariabledefinitionid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "environmentvariablevalues": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "environmentvariablevalueid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "incidentresolutions": {
     "tableId": "",
     "version": "",
@@ -103,6 +117,20 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "incidentid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "modus_tours": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "modus_tourid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "modus_tourstopps": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "modus_tourstoppid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },
@@ -145,6 +173,13 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "msdyn_resourcerequirementid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_timeoffrequests": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_timeoffrequestid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },

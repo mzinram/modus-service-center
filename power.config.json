@@ -143,9 +143,37 @@
           "entitySetName": "Environment",
           "logicalName": "environment_39a902ba",
           "isHidden": false
+        },
+        "touren": {
+          "entitySetName": "modus_tours",
+          "logicalName": "modus_tour",
+          "isHidden": false
+        },
+        "tour_stopps": {
+          "entitySetName": "modus_tourstopps",
+          "logicalName": "modus_tourstopp",
+          "isHidden": false
+        },
+        "environmentvariabledefinitions": {
+          "entitySetName": "environmentvariabledefinitions",
+          "logicalName": "environmentvariabledefinition",
+          "isHidden": false
+        },
+        "environmentvariablevalues": {
+          "entitySetName": "environmentvariablevalues",
+          "logicalName": "environmentvariablevalue",
+          "isHidden": false
+        },
+        "anforderungenvonarbeitsfreierzeit": {
+          "entitySetName": "msdyn_timeoffrequests",
+          "logicalName": "msdyn_timeoffrequest",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""
     }
+  },
+  "appSettings": {
+    "showHeader": false
   }
 }

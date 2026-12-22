@@ -20,7 +20,16 @@ export const PHASE_LABEL: Record<number, string> = {
 };
 
 /** Sichtbarer Arbeitstag der Plantafel und Raster beim Ziehen */
-export const BOARD = { startHour: 6, endHour: 20, snapMinutes: 15, defaultDuration: 60 };
+export const BOARD = { startHour: 6, endHour: 20, workStart: 8, workEnd: 17, snapMinutes: 15, defaultDuration: 60 };
+
+/** Optionswerte der Tour-Tabellen */
+export const TOUR_SERVICE = 425670001;
+export const TOUR_STATUS: Record<number, string> = { 425670000: 'Geplant', 425670001: 'Unterwegs', 425670002: 'Abgeschlossen', 425670003: 'Abgebrochen' };
+export const TOUR_PLANNED = 425670000;
+export const STOP_STATUS: Record<number, string> = { 425670000: 'Offen', 425670001: 'Besucht', 425670002: 'Übersprungen' };
+export const STOP_OPEN = 425670000;
+/** Umgebungsvariable mit dem Azure-Maps-Schlüssel, gemeinsam mit der Besuchsbericht-App */
+export const MAP_KEY_VARIABLE = 'modus_AzureMapsKey';
 
 export interface ProcessConfig { set: string; incident: string; name: string; processId: string; stages: { id: string; name: string; onWorkOrder?: boolean }[] }
 /**

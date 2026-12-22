@@ -154,13 +154,19 @@ export interface Requirement {
   to?: string;
   workOrder: Ref;
   account?: string;
+  accountId?: string;
   city?: string;
+  address?: string;
+  lat?: number;
+  lon?: number;
   priority?: string;
   ticketId?: string;
   createdOn: string;
 }
 
-export interface Resource { id: string; name: string; kind?: string; color: string }
+export interface Place { lat: number; lon: number; label: string }
+export interface Resource { id: string; name: string; kind?: string; color: string; person?: boolean; /** Startort laut Ressource: eigene Adresse oder Standort der Organisationseinheit */ home?: Place }
+export interface Absence { id: string; resourceId: string; name: string; start: string; end: string }
 
 export interface Booking {
   id: string;
@@ -173,10 +179,46 @@ export interface Booking {
   /** Field-Service-Status 690970000 … 690970005 */
   phase: number;
   workOrder?: Ref;
+  /** Fahrzeit in Minuten; sie liegt am Anfang der Buchung */
   travel?: number;
   account?: string;
+  accountId?: string;
   city?: string;
+  address?: string;
+  lat?: number;
+  lon?: number;
+  ticketId?: string;
 }
+/** Servicetour: Tabellen modus_tour und modus_tourstopp, gemeinsam mit der Besuchsbericht-App */
+export interface TourHead {
+  id?: string;
+  name: string;
+  /** JJJJ-MM-TT */
+  date: string;
+  status: number;
+  resource?: Ref;
+  km?: number;
+  minutes?: number;
+  stopCount?: number;
+}
+export interface TourStop {
+  id?: string;
+  name: string;
+  accountId?: string;
+  workOrder?: Ref;
+  bookingId?: string;
+  address?: string;
+  lat?: number;
+  lon?: number;
+  legMinutes?: number;
+  legKm?: number;
+  arrival?: string;
+  stay?: number;
+  /** nur gelesen: Offen, Besucht, Übersprungen */
+  status?: number;
+}
+export interface Tour extends TourHead { start?: Place; optimized: boolean; url?: string; stops: TourStop[] }
+
 export interface BookingStatus { id: string; name: string; phase: number }
 
 export interface Me { id: string; name: string }
