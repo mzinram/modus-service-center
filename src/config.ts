@@ -105,7 +105,7 @@ export const USAGE: Record<number, string> = { 1: 'Referenz', 2: 'Lösung', 3: '
 export const AGENT = {
   name: 'MODUS Service Agent',
   environmentId: '66b5f2af-c71f-e8df-a92c-7efc82da8e46',
-  schemaName: 'cr8cf_modusserviceagent_IRKcui',
+  schemaName: 'cr8cf_modusserviceagent_jkhw3N',
   tenantId: 'a5de6c8e-a0cc-437c-84c8-df39d877a94b',
   clientId: '',
 };
