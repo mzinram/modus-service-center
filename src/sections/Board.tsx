@@ -44,7 +44,7 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const [zoom, setZoom] = useState(1);
   const [pane, setPane] = useState(true);
   const [sort, setSort] = useState('new');
-  const [show, setShow] = useState('');
+  const [show, setShow] = useState('person');
   const [driver, setDriver] = useState<string>();
   const [tourId, setTourId] = useState<string>();
   // Liegt hier und nicht im Planer, damit ein Entwurf den Wechsel der Ansicht übersteht
@@ -65,8 +65,10 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   if (jump.data && focusWorkOrder && jumped !== focusWorkOrder) { setJumped(focusWorkOrder); setView('day'); setDate(startOfDay(new Date(jump.data))); }
 
   const hasBooking = (r: Resource) => !!books.data?.some((b) => b.resourceId === r.id);
-  const kinds = [...new Set(res.data?.map((r) => r.kind).filter((k): k is string => !!k))];
-  const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) && (!show || (show === 'booked' ? hasBooking(r) : show === 'free' ? !hasBooking(r) : r.kind === show))) ?? [];
+  // Der gesuchte Auftrag bleibt sichtbar, auch wenn der Filter seine Ressource ausblendet
+  const isFocus = (r: Resource) => !!focusWorkOrder && !!books.data?.some((b) => b.resourceId === r.id && b.workOrder?.id === focusWorkOrder);
+  const kinds = [...new Set(res.data?.filter((r) => !r.person).map((r) => r.kind).filter((k): k is string => !!k))];
+  const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) && (!show || isFocus(r) || (show === 'person' ? r.person : show === 'booked' ? hasBooking(r) : show === 'free' ? !hasBooking(r) : r.kind === show))) ?? [];
   const shownReqs = reqs.data?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
     .sort((a, b) => Number(b.workOrder.id === focusWorkOrder) - Number(a.workOrder.id === focusWorkOrder) || SORTS[sort][1](a, b));
 
@@ -170,7 +172,7 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
           <strong>{title}</strong>
         </div>
         <div className="board-tools push">
-          {(view === 'day' || view === 'week') && <select aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
+          {(view === 'day' || view === 'week') && <select aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
           {view === 'day' && <>
             <label className="check"><input type="checkbox" checked={hours === FULLDAY} onChange={(e) => setHours(e.target.checked ? FULLDAY : WORKDAY)} />24 Std.</label>
             <button className="icon-btn" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)} aria-label="Zeitachse verkleinern"><ZoomOutRegular /></button>
