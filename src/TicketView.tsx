@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, ClipboardTaskRegular, ContactCardRegular, DocumentRegular, EditRegular, LinkRegular,
-  MailRegular, NoteRegular, PersonSwapRegular, TextDescriptionRegular, WarningRegular, WrenchRegular,
+  MailRegular, NoteRegular, PersonSupportRegular, PersonSwapRegular, TextDescriptionRegular, WarningRegular, WrenchRegular,
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
 import { CASE_TYPE, ORIGIN, WO } from './config';
@@ -20,14 +20,15 @@ import { changed, invalid, type FieldName } from './components/ticket-patch';
 import { StatusButton } from './components/StatusButton';
 import { ClockButton, TimeList } from './components/TimeClock';
 import { TicketFields } from './components/TicketFields';
+import { ServiceDialog, ServiceList } from './components/ServiceActivities';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
-type Tab = 'work' | 'log' | 'orders' | 'times' | 'know' | 'facts';
+type Tab = 'work' | 'log' | 'orders' | 'services' | 'times' | 'know' | 'facts';
 
 export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
-  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit' | 'text' | 'basics'>();
+  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'service' | 'link' | 'edit' | 'text' | 'basics'>();
   const [tab, setTab] = useState<Tab>('work');
   const r = useLoad(() => data.ticket(id), id, true);
   const [kind, setKind] = useState('');
@@ -36,13 +37,15 @@ export function TicketView({ id }: { id: string }) {
   const know = useLoad(() => data.ticketArticles(id), id, true);
   const wos = useLoad(() => data.workOrders(id), id, true);
 
+  const acts = useLoad(() => data.serviceActivities(id), id, true);
+
   const t = r.data;
   const active = t?.state === 0;
   const close = () => setDialog(undefined);
   const setAsset = async (a: Asset | null) => { if (await run(() => data.updateTicket(id, { asset: a && { id: a.id, name: a.name } }), a ? 'Anlage angeheftet' : 'Anlage entfernt')) r.reload(); };
   const openTasks = lines.data?.filter((x) => x.state === 'offen').length ?? 0;
   const shown = lines.data?.filter((x) => !kind || x.type === kind);
-  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['times', 'Zeiten', times.data?.length], ['know', 'Wissen', know.data?.length], ['facts', 'Anlage und Daten']];
+  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['services', 'Serviceaktivitäten', acts.data?.length], ['times', 'Zeiten', times.data?.length], ['know', 'Wissen', know.data?.length], ['facts', 'Anlage und Daten']];
   // Verdeckte Reiter bleiben eingehängt, damit Eingaben beim Wechsel nicht verloren gehen
   const panel = (id: Tab, name: string) => ({ role: 'tabpanel', 'aria-label': name, hidden: tab !== id, className: `case-pane pane-${id}` });
   return (
@@ -97,9 +100,10 @@ export function TicketView({ id }: { id: string }) {
             <li key={w.id}>
               <span><strong>{w.summary ?? w.type ?? w.number}</strong><small>{[w.number, w.summary && w.type].filter(Boolean).join(' · ')}</small></span>
               <span className="tag tag-blue">{w.statusName}</span>
-              {w.systemStatus !== WO.posted && w.systemStatus !== WO.canceled && <button className="btn small" onClick={() => go({ to: 'board', workOrderId: w.id })}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel'}</button>}
+              {w.systemStatus !== WO.posted && w.systemStatus !== WO.canceled && <button className="btn small" onClick={() => go({ to: 'board', itemId: w.id })}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel'}</button>}
             </li>))}</ul>
         </div>
+        <div {...panel('services', 'Serviceaktivitäten')}><ServiceList items={acts.data} error={acts.error} reload={() => { acts.reload(); lines.reload(); }} onCreate={active ? () => setDialog('service') : undefined} /></div>
         <div {...panel('times', 'Zeiten')}><TimeList entries={times.data} error={times.error} reload={times.reload} /></div>
         <div {...panel('know', 'Wissen')}><KnowledgePane t={t} linked={know.data} error={know.error} reload={know.reload} /></div>
         <div {...panel('facts', 'Anlage und Daten')}>
@@ -114,6 +118,7 @@ export function TicketView({ id }: { id: string }) {
       {t && dialog === 'edit' && <Details t={t} title="Ticket bearbeiten" only={ALL} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
       {t && dialog === 'resolve' && <ResolveDialog linked={know.data ?? []} ticket={t} openTasks={openTasks} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
+      {t && dialog === 'service' && <ServiceDialog ticket={t} onClose={close} onCreated={() => { close(); setTab('services'); acts.reload(); lines.reload(); }} />}
       {t && dialog === 'link' && <LinkOrderDialog ticket={t} onClose={close} onDone={() => { close(); wos.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); setTab('orders'); wos.reload(); }} />}
     </article>
@@ -204,8 +209,8 @@ function Composer({ ticketId, onSaved }: { ticketId: string; onSaved: () => void
   );
 }
 
-const ICONS: Record<string, ReactNode> = { note: <NoteRegular />, phonecall: <CallRegular />, task: <ClipboardTaskRegular />, email: <MailRegular />, incidentresolution: <CheckmarkCircleRegular /> };
-const FILTERS = [['', 'Alle'], ['email', 'E-Mails'], ['phonecall', 'Telefonate'], ['task', 'Aufgaben'], ['note', 'Notizen']] as const;
+const ICONS: Record<string, ReactNode> = { note: <NoteRegular />, phonecall: <CallRegular />, task: <ClipboardTaskRegular />, email: <MailRegular />, serviceappointment: <PersonSupportRegular />, incidentresolution: <CheckmarkCircleRegular /> };
+const FILTERS = [['', 'Alle'], ['email', 'E-Mails'], ['phonecall', 'Telefonate'], ['task', 'Aufgaben'], ['serviceappointment', 'Serviceaktivitäten'], ['note', 'Notizen']] as const;
 const doable = (x: TimelineItem) => x.state === 'offen' && (x.type === 'task' || x.type === 'phonecall');
 function TimelineRow({ item, onDone }: { item: TimelineItem; onDone: () => void }) {
   const { data } = useApp();

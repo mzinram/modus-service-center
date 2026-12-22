@@ -76,7 +76,7 @@ function OrderDialog({ w, onClose }: { w: WorkOrder; onClose: () => void }) {
   return (
     <Dialog title={`Arbeitsauftrag ${w.number}`} onClose={onClose} footer={<>
       {w.ticket && <button className="btn" onClick={() => { onClose(); go({ to: 'ticket', id: w.ticket!.id }); }}><TicketDiagonalRegular />Ticket öffnen</button>}
-      <button className="btn primary" onClick={() => { onClose(); go({ to: 'board', workOrderId: w.id }); }}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel zeigen'}</button>
+      <button className="btn primary" onClick={() => { onClose(); go({ to: 'board', itemId: w.id }); }}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel zeigen'}</button>
     </>}>
       {w.summary && <p className="body-text">{w.summary}</p>}
       <AssetTile inDialog value={w.asset} customer={w.account} />

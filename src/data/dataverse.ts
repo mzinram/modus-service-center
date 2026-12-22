@@ -1,10 +1,10 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
+import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Article, ArticleDetail, DayTeam, Membership, TeamPart, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
@@ -92,6 +92,17 @@ const startPlace = (r: Row) => {
   return undefined;
 };
 const travelCols = (start: Date, travel?: number): Row => (travel == null ? {} : { msdyn_estimatedtravelduration: Math.round(travel), msdyn_estimatedarrivaltime: new Date(start.getTime() + travel * 60000).toISOString() });
+
+const SERVICE_COLS = ['activityid', 'subject', 'description', 'location', 'statecode', 'statuscode', 'scheduledstart', 'scheduleddurationminutes', '_serviceid_value', '_regardingobjectid_value', 'createdon'];
+/** Kontakte (2) und Firmen (5) sind externe Personen, Benutzer (3) die eigenen */
+const EXTERNAL_TYPES = [2, 5];
+const PERSON_TYPES = [3, ...EXTERNAL_TYPES];
+const phaseOfStatus = (r: Row) => n(r.msdyn_fieldservicestatus) ?? SERVICE_STATUS[Number(r.msdyn_serviceappointmentstatus)]?.phase ?? PHASE.scheduled;
+/** Lädt Zeilen zu vielen IDs in Paketen, damit die Adresse der Abfrage nicht zu lang wird */
+async function anyOf(col: string, ids: string[], load: (filter: string) => Promise<Row[]>) {
+  const parts = Array.from({ length: Math.ceil(ids.length / 25) }, (_, i) => ids.slice(i * 25, i * 25 + 25));
+  return (await Promise.all(parts.map((p) => load(p.map((id) => `${col} eq ${id}`).join(' or '))))).flat();
+}
 
 const TOUR_COLS = ['modus_tourid', 'modus_name', 'modus_datum', 'modus_status', 'modus_anzahlstopps', 'modus_distanzkm', 'modus_fahrzeitmin', '_modus_ressourceid_value'];
 const toTour = (r: Row): TourHead => ({
@@ -578,46 +589,138 @@ export class DataverseProvider implements DataProvider {
 
   async linkWorkOrder(id: string, ticketId: string) { await update('msdyn_workorders', id, { 'msdyn_servicerequest@odata.bind': bind('incidents', ticketId) }); }
 
+  // ---------- Serviceaktivitäten ----------
+  async serviceTypes(): Promise<ServiceType[]> {
+    const rows = await list('services', { select: ['serviceid', 'name', 'duration'], filter: 'isschedulable eq true', top: 200 });
+    return rows.map((r) => ({ id: String(r.serviceid), name: s(r.name) ?? '–', duration: n(r.duration) })).sort(byName);
+  }
+  async serviceActivities(ticketId: string): Promise<ServiceActivity[]> {
+    const rows = await list('serviceappointments', { select: SERVICE_COLS, filter: `_regardingobjectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 100 });
+    if (!rows.length) return [];
+    const ids = rows.map((r) => String(r.activityid));
+    const [books, reqs] = await Promise.all([this.serviceBookings(ids), this.serviceRequirements(ids)]);
+    return rows.map((r) => {
+      const own = books.filter((b) => b._msdyn_serviceappointment_value === r.activityid);
+      return {
+        id: String(r.activityid), title: s(r.subject) ?? '(ohne Betreff)', text: toText(s(r.description)), service: lookup(r, 'serviceid'), place: s(r.location), status: n(r.statuscode) ?? SERVICE.requested, statusName: label(r, 'statuscode') ?? '–',
+        duration: n(reqs.get(String(r.activityid))?.msdyn_duration) ?? n(r.scheduleddurationminutes) ?? 60, createdOn: String(r.createdon),
+        start: s(own[0]?.starttime), end: s(own[0]?.endtime), people: [...new Set(own.map((b) => lookup(b, 'resource')?.name ?? '–'))],
+      };
+    });
+  }
+  /** Gültige Buchungen zu Serviceaktivitäten, früheste zuerst */
+  private async serviceBookings(ids: string[]) {
+    const rows = await anyOf('_msdyn_serviceappointment_value', ids, (f) => list('bookableresourcebookings', { select: ['bookableresourcebookingid', 'starttime', 'endtime', '_resource_value', '_msdyn_serviceappointment_value'], expand: ['BookingStatus($select=status)'], filter: `statecode eq 0 and (${f})`, orderBy: ['starttime asc'], top: 1000 }));
+    return rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3);
+  }
+  private async serviceRequirements(ids: string[]) {
+    const rows = await anyOf('_msdyn_serviceappointment_value', ids, (f) => list('msdyn_resourcerequirements', { select: ['msdyn_resourcerequirementid', 'msdyn_duration', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'msdyn_latitude', 'msdyn_longitude', '_msdyn_serviceappointment_value', '_msdyn_priority_value'], filter: `statecode eq 0 and (${f})`, orderBy: ['createdon asc'], top: 1000 }));
+    // Bei mehreren zählt der älteste
+    return new Map(rows.reverse().map((r) => [String(r._msdyn_serviceappointment_value), r]));
+  }
+  /** Kunde und Ticket zu Serviceaktivitäten; der Kunde steht nur am Ticket */
+  private async serviceContext(rows: Row[]) {
+    const refs = rows.map((r) => lookup(r, 'regardingobjectid'));
+    const tickets = await anyOf('incidentid', [...new Set(refs.filter((x) => x?.type === 'incident').map((x) => x!.id))], (f) => list('incidents', { select: ['incidentid', '_customerid_value'], filter: f, top: 1000 }));
+    const customer = new Map(tickets.map((t) => [String(t.incidentid), lookup(t, 'customerid')]));
+    return (r: Row) => {
+      const ref = lookup(r, 'regardingobjectid'), who = ref?.type === 'incident' ? customer.get(ref.id) : ref?.type === 'account' || ref?.type === 'contact' ? ref : undefined;
+      return { account: who?.name, accountId: who?.type === 'account' ? who.id : undefined, ticketId: ref?.type === 'incident' ? ref.id : undefined, address: s(r.location) };
+    };
+  }
+  /** Auch Serviceaktivitäten aus der Standard-App, die noch keinen Bedarf haben, lassen sich einplanen. */
+  private async openServices(): Promise<Requirement[]> {
+    const rows = await list('serviceappointments', { select: SERVICE_COLS, filter: '(statecode eq 0 or statecode eq 3)', orderBy: ['createdon desc'], top: 200 });
+    if (!rows.length) return [];
+    const ids = rows.map((r) => String(r.activityid));
+    const [books, reqs, context] = await Promise.all([this.serviceBookings(ids), this.serviceRequirements(ids), this.serviceContext(rows)]);
+    const booked = new Set(books.map((b) => b._msdyn_serviceappointment_value));
+    return rows.filter((r) => !booked.has(r.activityid)).map((r) => {
+      const id = String(r.activityid), name = s(r.subject) ?? '(ohne Betreff)', q = reqs.get(id);
+      const known = !!n(q?.msdyn_latitude) && !!n(q?.msdyn_longitude);
+      return {
+        id, name, duration: n(q?.msdyn_duration) || n(r.scheduleddurationminutes) || 60, service: { id, name }, ...context(r), priority: q && lookup(q, 'msdyn_priority')?.name, createdOn: String(r.createdon),
+        from: q ? s(q.msdyn_timefrompromised) : s(r.scheduledstart), to: q ? s(q.msdyn_timetopromised) : undefined, lat: known ? n(q?.msdyn_latitude) : undefined, lon: known ? n(q?.msdyn_longitude) : undefined,
+      };
+    });
+  }
+  async createServiceActivity(a: NewServiceActivity) {
+    const site = a.site && await get('accounts', a.site.id, { select: ['address1_line1', 'address1_postalcode', 'address1_city', 'address1_latitude', 'address1_longitude'] });
+    const address = site && [s(site.address1_line1), [s(site.address1_postalcode), s(site.address1_city)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    // Dataverse verlangt schon beim Anlegen eine Zeit. Bis zum Einplanen ist sie nur ein Platzhalter, danach setzt sie die Buchung.
+    const start = a.windowStart ? new Date(a.windowStart) : new Date(Math.ceil(Date.now() / 3600_000) * 3600_000);
+    const id = crypto.randomUUID();
+    await create('serviceappointments', {
+      activityid: id, subject: a.title, description: a.text, location: address || (a.site ? a.site.name : 'Im Haus oder aus der Ferne'), scheduledstart: start.toISOString(), scheduledend: new Date(start.getTime() + a.duration * 60000).toISOString(),
+      'serviceid_serviceappointment@odata.bind': bind('services', a.service.id), 'regardingobjectid_incident_serviceappointment@odata.bind': bind('incidents', a.ticketId),
+      // 11 = Kunde
+      serviceappointment_activity_parties: a.customer && [{ participationtypemask: 11, [`partyid_${a.customer.type === 'contact' ? 'contact' : 'account'}@odata.bind`]: bind(a.customer.type === 'contact' ? 'contacts' : 'accounts', a.customer.id) }],
+    });
+    try {
+      await create('msdyn_resourcerequirements', {
+        msdyn_name: a.title.slice(0, 100), msdyn_duration: a.duration, msdyn_timefrompromised: a.windowStart, msdyn_timetopromised: a.windowEnd, msdyn_worklocation: site ? WORK_PLACE.onSite : WORK_PLACE.anywhere,
+        msdyn_latitude: site?.address1_latitude ?? undefined, msdyn_longitude: site?.address1_longitude ?? undefined, 'msdyn_serviceappointment@odata.bind': bind('serviceappointments', id),
+      });
+    } catch (e) { await remove('serviceappointments', id).catch(() => undefined); throw e; }
+    return id;
+  }
+  async cancelServiceActivity(id: string) {
+    if ((await this.serviceBookings([id])).length) throw new Error('Die Serviceaktivität hat schon einen Termin. Nimm ihn zuerst in der Plantafel zurück.');
+    await update('serviceappointments', id, { statecode: SERVICE_STATUS[SERVICE.canceled].state, statuscode: SERVICE.canceled });
+    const [req, [status]] = await Promise.all([this.serviceRequirements([id]), list('msdyn_requirementstatuses', { select: ['msdyn_requirementstatusid'], filter: `msdyn_status eq ${REQUIREMENT_CANCELED} and statecode eq 0`, top: 1 })]);
+    if (req.has(id) && status) await update('msdyn_resourcerequirements', String(req.get(id)!.msdyn_resourcerequirementid), { 'msdyn_Status@odata.bind': bind('msdyn_requirementstatuses', String(status.msdyn_requirementstatusid)) });
+  }
+  /** Die Standardlogik gleicht die Serviceaktivität mit der Buchung ab. Hier wird nur nachgezogen, was danach noch abweicht. */
+  private async syncService(id: string, status: number, start?: string, end?: string) {
+    const r = await get('serviceappointments', id, { select: ['statuscode', 'scheduledstart', 'scheduledend'] });
+    if (start && end && (Date.parse(String(r.scheduledstart)) !== Date.parse(start) || Date.parse(String(r.scheduledend)) !== Date.parse(end))) await update('serviceappointments', id, { scheduledstart: start, scheduledend: end });
+    if (r.statuscode !== status) await update('serviceappointments', id, { statecode: SERVICE_STATUS[status].state, statuscode: status });
+  }
+
   // ---------- Plantafel ----------
   async resources(): Promise<Resource[]> {
     const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype', 'msdyn_startlocation'], expand: ['UserId($select=address1_latitude,address1_longitude,address1_composite)', 'msdyn_OrganizationalUnit($select=msdyn_name,msdyn_latitude,msdyn_longitude)'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
     // Eigene Teams zeigt die Plantafel nur an Tagen, an denen sie besetzt sind
-    return rows.filter((r) => r.resourcetype !== CREW.type || !Object.values(TEAM_NAMES).some((x) => s(r.name)?.startsWith(x))).map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
+    return rows.filter((r) => r.resourcetype !== CREW.type || !Object.values(TEAM_NAMES).some((x) => s(r.name)?.startsWith(x))).map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: PERSON_TYPES.includes(Number(r.resourcetype)), external: EXTERNAL_TYPES.includes(Number(r.resourcetype)), home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
   }
   private statuses?: Promise<BookingStatus[]>;
   bookingStatuses() {
-    // Nur Status mit Field-Service-Zuordnung, sonst stimmt der Status des Arbeitsauftrags nicht mehr
-    return (this.statuses ??= list('bookingstatuses', { select: ['bookingstatusid', 'name', 'msdyn_fieldservicestatus'], filter: 'statecode eq 0 and msdyn_fieldservicestatus ne null', top: 100 })
-      .then((rows) => rows.map((r) => ({ id: String(r.bookingstatusid), name: String(r.name), phase: Number(r.msdyn_fieldservicestatus) })).sort((a, b) => a.phase - b.phase))
+    // Nur Status mit Zuordnung, sonst stimmt der Status des Arbeitsauftrags oder der Serviceaktivität nicht mehr
+    return (this.statuses ??= list('bookingstatuses', { select: ['bookingstatusid', 'name', 'msdyn_fieldservicestatus', 'msdyn_serviceappointmentstatus'], filter: 'statecode eq 0 and (msdyn_fieldservicestatus ne null or msdyn_serviceappointmentstatus ne null)', top: 100 })
+      .then((rows) => rows.map((r) => ({ id: String(r.bookingstatusid), name: String(r.name), phase: phaseOfStatus(r), service: r.msdyn_fieldservicestatus == null ? n(r.msdyn_serviceappointmentstatus) : undefined })).sort((a, b) => a.phase - b.phase))
       .catch((e) => { this.statuses = undefined; throw e; }));
   }
   async bookings(from: string, to: string): Promise<Booking[]> {
     const rows = await list('bookableresourcebookings', {
       select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', 'msdyn_latitude', 'msdyn_longitude', '_resource_value', '_bookingstatus_value', '_header_value', 'msdyn_crewmembertype', '_msdyn_resourcegroup_value'],
-      expand: ['BookingStatus($select=status,msdyn_fieldservicestatus)', `msdyn_workorder($select=${PLACE_COLS})`],
+      expand: ['BookingStatus($select=status,msdyn_fieldservicestatus,msdyn_serviceappointmentstatus)', 'msdyn_serviceappointment($select=activityid,subject,location,_regardingobjectid_value)', `msdyn_workorder($select=${PLACE_COLS})`],
       filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 1000,
     });
     const active = rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3);
-    const phaseOf = (r: Row) => n((r.BookingStatus as Row | null)?.msdyn_fieldservicestatus) ?? PHASE.scheduled;
+    const phaseOf = (r: Row) => phaseOfStatus((r.BookingStatus as Row | null) ?? {});
+    const context = await this.serviceContext(active.flatMap((r) => (r.msdyn_serviceappointment ? [r.msdyn_serviceappointment as Row] : [])));
     // Buchungen eines Teams hängen am selben Buchungskopf und nennen das Team
     const crew = groupBy(active.filter((r) => r._header_value && r._msdyn_resourcegroup_value && (r.msdyn_crewmembertype === CREW.leader || r.msdyn_crewmembertype === CREW.member)), (r) => String(r._header_value));
     return active.map((r) => {
       const mates = crew.get(String(r._header_value))?.filter((x) => x !== r && x._resource_value !== r._resource_value && x._msdyn_resourcegroup_value === r._msdyn_resourcegroup_value);
-      const wo = r.msdyn_workorder as Row | null;
+      const wo = r.msdyn_workorder as Row | null, sa = r.msdyn_serviceappointment as Row | null;
       const status = lookup(r, 'bookingstatus');
       return {
         id: String(r.bookableresourcebookingid), name: s(r.name) ?? '–', resourceId: String(r._resource_value), start: String(r.starttime), end: String(r.endtime),
         statusId: status?.id, statusName: status?.name, phase: phaseOf(r),
         mates: mates?.length && r._msdyn_resourcegroup_value ? mates.map((x) => ({ id: String(x.bookableresourcebookingid), resourceId: String(x._resource_value), name: lookup(x, 'resource')?.name ?? '–', phase: phaseOf(x) })) : undefined, travel: n(r.msdyn_estimatedtravelduration),
-        workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, ...(wo ? place(wo) : { lat: n(r.msdyn_latitude), lon: n(r.msdyn_longitude) }),
+        workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, service: sa ? { id: String(sa.activityid), name: s(sa.subject) ?? '(ohne Betreff)' } : undefined,
+        ...(wo ? place(wo) : { ...(sa && context(sa)), lat: n(r.msdyn_latitude), lon: n(r.msdyn_longitude) }),
       };
     });
   }
-  async bookingDate(workOrderId: string) {
-    const [r] = await list('bookableresourcebookings', { select: ['starttime'], filter: `_msdyn_workorder_value eq ${workOrderId} and statecode eq 0`, orderBy: ['starttime desc'], top: 1 });
+  async bookingDate(id: string) {
+    const rows = await list('bookableresourcebookings', { select: ['starttime'], expand: ['BookingStatus($select=status)'], filter: `(_msdyn_workorder_value eq ${id} or _msdyn_serviceappointment_value eq ${id}) and statecode eq 0`, orderBy: ['starttime desc'], top: 20 });
+    const r = rows.find((x) => (x.BookingStatus as Row | null)?.status !== 3);
     return r && String(r.starttime);
   }
-  async requirements(): Promise<Requirement[]> {
+  async requirements(): Promise<Requirement[]> { return (await Promise.all([this.openOrders(), this.openServices()])).flat().sort((a, b) => b.createdOn.localeCompare(a.createdOn)); }
+  private async openOrders(): Promise<Requirement[]> {
     const rows = await list('msdyn_resourcerequirements', {
       select: ['msdyn_resourcerequirementid', 'msdyn_name', 'msdyn_duration', 'msdyn_remainingduration', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'msdyn_fromdate', 'msdyn_todate', '_msdyn_priority_value', 'createdon'],
       expand: [`msdyn_WorkOrder($select=msdyn_systemstatus,${PLACE_COLS})`],
@@ -695,19 +798,23 @@ export class DataverseProvider implements DataProvider {
   }
 
   async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
-    const status = (await this.bookingStatuses()).find((x) => x.phase === PHASE.scheduled);
-    if (!status) throw new Error('In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
-    const time = { name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
+    const service = r.service?.id;
+    const status = (await this.bookingStatuses()).find((x) => (service ? x.service === SERVICE.reserved : x.service == null && x.phase === PHASE.scheduled));
+    if (!status) throw new Error(service ? 'In dieser Umgebung fehlt ein Buchungsstatus „Reserviert“ für Serviceaktivitäten.' : 'In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
+    const requirement = service ? await this.requirementOf(r) : r.id;
+    const what: Row = service ? { 'msdyn_serviceappointment@odata.bind': bind('serviceappointments', service), msdyn_latitude: r.lat, msdyn_longitude: r.lon } : { 'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder!.id) };
+    const time = { name: r.name.slice(0, 100), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
     const add = async (resourceId: string, extra: Row = {}) => {
       const id = crypto.randomUUID();
       await create('bookableresourcebookings', {
         bookableresourcebookingid: id, ...travelCols(start, travel), ...time, bookingtype: 1, ...extra,
         'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
-        'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder.id), 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', r.id),
+        ...what, 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', requirement),
       });
       return id;
     };
-    if (typeof who === 'string') return add(who);
+    const synced = async (id: string) => { if (service) await this.syncService(service, SERVICE.reserved, time.starttime, time.endtime); return id; };
+    if (typeof who === 'string') return synced(await add(who));
     const header = crypto.randomUUID(), done: string[] = [];
     try {
       await create('bookableresourcebookingheaders', { bookableresourcebookingheaderid: header, ...time });
@@ -723,17 +830,35 @@ export class DataverseProvider implements DataProvider {
       await remove('bookableresourcebookingheaders', header).catch(() => undefined);
       throw e;
     }
-    return done[0];
+    return synced(done[0]);
+  }
+  /** Bedarf der Serviceaktivität, fehlt er noch, entsteht er hier */
+  private async requirementOf(r: Requirement) {
+    const found = (await this.serviceRequirements([r.id])).get(r.id);
+    if (found) return String(found.msdyn_resourcerequirementid);
+    const id = crypto.randomUUID();
+    await create('msdyn_resourcerequirements', { msdyn_resourcerequirementid: id, msdyn_name: r.name.slice(0, 100), msdyn_duration: r.duration, 'msdyn_serviceappointment@odata.bind': bind('serviceappointments', r.id) });
+    return id;
   }
   async moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel = b.travel) {
     checkTeamMove(b, resourceId);
     const rec = (from: Date, to: Date, drive?: number): Row => ({ ...travelCols(from, drive), starttime: from.toISOString(), endtime: to.toISOString(), duration: Math.round((to.getTime() - from.getTime()) / 60000) });
     await this.forTeam(b, (id) => update('bookableresourcebookings', id, { ...rec(start, end, travel), ...(resourceId !== b.resourceId && { 'Resource@odata.bind': bind('bookableresources', resourceId) }) }),
       (id) => update('bookableresourcebookings', id, rec(new Date(b.start), new Date(b.end), b.travel)));
+    if (b.service) await this.syncService(b.service.id, (await this.bookingStatuses()).find((x) => x.id === b.statusId)?.service ?? SERVICE.reserved, start.toISOString(), end.toISOString());
   }
   async setBookingStatus(b: Booking, statusId: string) {
     const set = (to?: string) => (id: string) => update('bookableresourcebookings', id, { 'BookingStatus@odata.bind': bind('bookingstatuses', to) });
     await this.forTeam(b, set(statusId), set(b.statusId));
+    const service = (await this.bookingStatuses()).find((x) => x.id === statusId)?.service;
+    if (b.service && service) await this.syncService(b.service.id, service);
+  }
+  async unplan(b: Booking) {
+    const status = (await this.bookingStatuses()).find((x) => (b.service ? x.service === SERVICE.canceled : x.service == null && x.phase === PHASE.canceled));
+    if (!status) throw new Error('In dieser Umgebung fehlt ein Buchungsstatus zum Stornieren.');
+    await this.setBookingStatus(b, status.id);
+    // Sonst bliebe die Serviceaktivität abgesagt und käme nicht zurück in die Liste
+    if (b.service && !(await this.serviceBookings([b.service.id])).length) await this.syncService(b.service.id, SERVICE.requested);
   }
   /** Ändert alle Buchungen eines Teams. Scheitert eine, werden die übrigen zurückgesetzt. */
   private async forTeam(b: Booking, change: (id: string) => Promise<unknown>, undo: (id: string) => Promise<unknown>) {

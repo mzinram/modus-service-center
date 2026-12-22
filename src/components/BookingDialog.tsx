@@ -3,6 +3,7 @@ import { useAction, useApp, useLoad } from '../app-context';
 import { addDays, spanText, startOfDay, suggest } from '../board/plan';
 import { PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime, toLocalInput } from '../format';
+import { KindIcon } from '../board/KindIcon';
 import { WhoOptions } from '../board/WhoOptions';
 import type { Booking, DayTeam, Requirement, Resource } from '../types';
 import { Dialog, Field } from '../ui';
@@ -36,16 +37,19 @@ export function BookingDialog({ req, booking, date, resources, teams = [], onClo
   // Teams gibt es nur in ihrem Zeitraum
   const team = teams.find((t) => t.id === resource);
   const wrongDay = !!start && !!team && (new Date(start) < new Date(team.start) || new Date(start) >= new Date(team.end));
-  const canceled = statuses.data?.find((s) => s.phase === PHASE.canceled);
+  const service = !!item.service;
+  const options = statuses.data?.filter((s) => (s.service != null) === service);
+  const undo = async () => { if (await run(() => data.unplan(booking!), service ? 'Termin zurückgenommen, die Serviceaktivität ist wieder einzuplanen' : 'Buchung storniert')) onStatus(); };
   const setStatus = async (id: string, text: string) => { if (await run(() => data.setBookingStatus(booking!, id), text)) onStatus(); };
   const save = async () => { setSaving(true); const s = new Date(start); await onSave(resource, s, new Date(s.getTime() + minutes * 60000), travel); setSaving(false); };
 
   return (
-    <Dialog title={req ? `${item.name} einplanen` : `Buchung ${item.name}`} onClose={onClose} footer={<>
-      {booking && !locked && canceled && <button className="btn push-left" disabled={busy} onClick={() => setStatus(canceled.id, 'Buchung storniert')}>Buchung stornieren</button>}
+    <Dialog title={req ? `${item.name} einplanen` : service ? item.name : `Buchung ${item.name}`} onClose={onClose} footer={<>
+      {booking && !locked && <button className="btn push-left" disabled={busy} onClick={undo}>{service ? 'Termin zurücknehmen' : 'Buchung stornieren'}</button>}
       <button className="btn" onClick={onClose}>{locked ? 'Schließen' : 'Abbrechen'}</button>
       {!locked && <button className="btn primary" disabled={saving || busy || wrongDay || !resource || !start || !(minutes > 0)} onClick={save}>{req ? 'Einplanen' : 'Speichern'}</button>}
     </>}>
+      {service && <p><span className="tag tag-service"><KindIcon item={item} />Serviceaktivität</span></p>}
       <p className="big">{item.account ?? 'Ohne Firma'}</p>
       <p className="muted">{[item.address ?? item.city, booking?.travel && `Fahrzeit ${fmtDuration(booking.travel)}`].filter(Boolean).join(' · ')}{item.ticketId && <> <button className="link" onClick={() => { onClose(); go({ to: 'ticket', id: item.ticketId! }); }}>Ticket öffnen</button></>}</p>
       {req && !plan.error && <section className="suggest" aria-label="Vorschläge">
@@ -64,10 +68,10 @@ export function BookingDialog({ req, booking, date, resources, teams = [], onClo
         <Field label="Beginn *">{(id) => <input id={id} type="datetime-local" disabled={locked} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
         <Field label="Dauer in Minuten *" hint={minutes > 0 ? `${fmtDuration(minutes)}${travel ? `, davon ${fmtDuration(travel)} Anfahrt` : ''}` : undefined}>{(id) => <input id={id} type="number" min={15} step={15} disabled={locked} value={minutes} onChange={(e) => setMinutes(+e.target.value)} />}</Field>
       </div>
-      {booking && <Field label="Status" hint="Eine Statusänderung wird sofort gespeichert und wirkt auf den Arbeitsauftrag.">{(id) => (
+      {booking && <Field label="Status" hint={service ? 'Eine Statusänderung wird sofort gespeichert. „Abgesagt“ und „Nicht erschienen“ beenden die Serviceaktivität.' : 'Eine Statusänderung wird sofort gespeichert und wirkt auf den Arbeitsauftrag.'}>{(id) => (
         <select id={id} disabled={busy || !statuses.data} value={booking.statusId ?? ''} onChange={(e) => setStatus(e.target.value, 'Status geändert')}>
-          {!statuses.data?.some((s) => s.id === booking.statusId) && <option value={booking.statusId ?? ''}>{booking.statusName ?? '–'}</option>}
-          {statuses.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {!options?.some((s) => s.id === booking.statusId) && <option value={booking.statusId ?? ''}>{booking.statusName ?? '–'}</option>}
+          {options?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>)}</Field>}
     </Dialog>
   );

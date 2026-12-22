@@ -218,6 +218,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "msdyn_requirementstatuses": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_requirementstatusid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "msdyn_resourcerequirements": {
     "tableId": "",
     "version": "",
@@ -285,6 +292,20 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "processstageid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "serviceappointments": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "services": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "serviceid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },

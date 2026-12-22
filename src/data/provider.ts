@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -79,11 +79,19 @@ export interface DataProvider {
   createWorkOrder(w: NewWorkOrder): Promise<WorkOrder>;
   linkWorkOrder(id: string, ticketId: string): Promise<void>;
 
+  serviceTypes(): Promise<ServiceType[]>;
+  serviceActivities(ticketId: string): Promise<ServiceActivity[]>;
+  /** Legt Serviceaktivität und Bedarf an und liefert die ID der Serviceaktivität */
+  createServiceActivity(a: NewServiceActivity): Promise<string>;
+  /** Sagt eine noch nicht eingeplante Serviceaktivität ab */
+  cancelServiceActivity(id: string): Promise<void>;
+
   resources(): Promise<Resource[]>;
   bookingStatuses(): Promise<BookingStatus[]>;
   bookings(fromIso: string, toIso: string): Promise<Booking[]>;
-  /** Beginn der letzten Buchung eines Arbeitsauftrags, um in der Plantafel dorthin zu springen */
-  bookingDate(workOrderId: string): Promise<string | undefined>;
+  /** Beginn der letzten Buchung eines Arbeitsauftrags oder einer Serviceaktivität, um in der Plantafel dorthin zu springen */
+  bookingDate(id: string): Promise<string | undefined>;
+  /** Arbeitsaufträge und Serviceaktivitäten, die noch einen Termin brauchen */
   requirements(): Promise<Requirement[]>;
   /** Zuordnungen zu Teams und Pools, die den Zeitraum berühren */
   memberships(fromIso: string, toIso: string): Promise<Membership[]>;
@@ -95,6 +103,8 @@ export interface DataProvider {
   moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel?: number): Promise<void>;
   /** Gilt bei einem Team für alle Mitglieder */
   setBookingStatus(b: Booking, statusId: string): Promise<void>;
+  /** Storniert den Termin. Auftrag oder Serviceaktivität sind danach wieder einzuplanen. */
+  unplan(b: Booking): Promise<void>;
   absences(fromIso: string, toIso: string): Promise<Absence[]>;
 
   /** Schlüssel für Karte und Fahrstrecke; ohne ihn zeigt die App OpenStreetMap und schätzt die Fahrzeiten */

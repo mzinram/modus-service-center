@@ -122,3 +122,9 @@ export function chain(reqs: Requirement[], start: Date, people: string[], home: 
   return slots.map((x, i) => ({ req: reqs[i], start: new Date(x.depart), end: new Date(x.end), travel: drives[i] == null ? undefined : (x.arrive - x.depart) / MIN }));
 }
 export const crewText = (t: DayTeam) => t.members.map((m) => m.person.name).join(', ');
+
+/** Die Tafel plant Arbeitsaufträge und Serviceaktivitäten. Termine ohne beides haben keine Art. */
+export type Kind = 'order' | 'service';
+type Item = Pick<Booking, 'workOrder' | 'service'>;
+export const kindOf = (x: Item): Kind | undefined => (x.service ? 'service' : x.workOrder ? 'order' : undefined);
+export const itemId = (x: Item) => (x.service ?? x.workOrder)?.id;

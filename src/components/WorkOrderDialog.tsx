@@ -47,7 +47,7 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
     });
     setCreated(true);
     onCreated();
-    if (plan) go({ to: 'board', workOrderId: w.id });
+    if (plan) go({ to: 'board', itemId: w.id });
   }, `Arbeitsauftrag erstellt und dem Ticket ${ticket.number} zugeordnet`);
 
   const ok = account && type && priceList && summary.trim() && duration > 0 && !range && !busy && !created;

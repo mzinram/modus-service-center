@@ -8,11 +8,14 @@ import { fmtDate, fmtDuration, fmtTime } from '../format';
 import type { Absence, Booking, Requirement, Resource, Tour } from '../types';
 import { Dialog, Empty, Failed, Field, Loading } from '../ui';
 import { airKm, bestOrder, roadMinutes } from './geo';
-import { atHour, freeFrom, isoDay, located, MIN, movable, spanOf, timetable, type Slot } from './plan';
+import { atHour, freeFrom, isoDay, itemId, kindOf, located, MIN, movable, spanOf, timetable, type Slot } from './plan';
 import { PlanMap, type Line, type Pin } from './PlanMap';
+import { KindIcon } from './KindIcon';
 import { navigationUrl, useRoute } from './route';
 
 type Stop = { key: string; req?: Requirement; booking?: Booking; name: string; account?: string; city?: string; lat: number; lon: number; minutes: number };
+/** Serviceaktivitäten haben am Tour-Stopp kein eigenes Feld, bis zur Buchung erkennt sie der Name */
+const stopName = (x: { name: string; account?: string }) => (x.account ? `${x.name} ${x.account}` : x.name);
 const km = (v: number) => `${v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })} km`;
 const clock = (t: number) => fmtTime(new Date(t));
 const hhmm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -48,7 +51,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
   const saved = mine && draft.tour ? draft.tour : loaded.data && loaded.data.date === day && loaded.data.resource?.id === resourceId ? loaded.data : undefined;
   const fromTour = (t: Tour) => t.stops.map((s) => {
     const b = own.find((x) => x.id === s.bookingId) ?? own.find((x) => s.workOrder && x.workOrder?.id === s.workOrder.id);
-    const r = b ? undefined : reqs?.find((x) => x.workOrder.id === s.workOrder?.id);
+    const r = b ? undefined : reqs?.find((x) => (s.workOrder ? x.workOrder?.id === s.workOrder.id : !!x.service && stopName(x) === s.name));
     return b ? `b:${b.id}` : r ? `r:${r.id}` : `?:${s.name}`;
   });
   const wanted = mine && draft.order ? draft.order : saved ? fromTour(saved) : [...defaults, ...(!mine ? draft.order?.filter((k) => k.startsWith('r:')) ?? [] : [])];
@@ -102,7 +105,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
   const anchor = stops.at(-1) ?? home;
   const list = (reqs ?? []).filter((r) => !keys.includes(`r:${r.id}`) && `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(q.trim().toLowerCase()))
     .map((r) => ({ r, far: anchor && located(r) ? airKm(anchor, r) : undefined }))
-    .sort((a, b) => Number(b.r.workOrder.id === focus) - Number(a.r.workOrder.id === focus) || (resource ? (a.far ?? 1e6) - (b.far ?? 1e6) : 0));
+    .sort((a, b) => Number(itemId(b.r) === focus) - Number(itemId(a.r) === focus) || (resource ? (a.far ?? 1e6) - (b.far ?? 1e6) : 0));
   /** Nimmt der Reihe nach den nächstgelegenen Auftrag, solange er vor Feierabend fertig wird. */
   const fill = () => {
     const close = atHour(date, BOARD.workEnd).getTime();
@@ -133,9 +136,9 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
       id: saved?.id, name, date: day, status, resource: resource && { id: resource.id, name: resource.name }, start: home, optimized: !!(mine && draft.optimized), km: route?.km, minutes: route?.minutes, url: navigationUrl(points),
       stops: stops.map((s, i) => {
         const x = (s.req ?? s.booking)!;
-        const old = saved?.stops.find((o) => (s.booking && o.bookingId === s.booking.id) || (o.workOrder && o.workOrder.id === x.workOrder?.id));
+        const old = saved?.stops.find((o) => (s.booking && o.bookingId === s.booking.id) || (o.workOrder ? o.workOrder.id === x.workOrder?.id : !!x.service && !o.bookingId && o.name === stopName(x)));
         return {
-          id: old?.id, name: s.account ? `${s.name} ${s.account}` : s.name, accountId: x.accountId, workOrder: x.workOrder, bookingId: s.booking?.id, address: x.address, lat: s.lat, lon: s.lon,
+          id: old?.id, name: stopName(s), accountId: x.accountId, workOrder: x.workOrder, bookingId: s.booking?.id, address: x.address, lat: s.lat, lon: s.lon,
           legMinutes: legs[i]?.minutes, legKm: legs[i]?.km, arrival: new Date(slots[i].arrive).toISOString(), stay: s.minutes,
         };
       }),
@@ -172,7 +175,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
   const pins: Pin[] = [];
   const lines: Line[] = [];
   if (home && resource) pins.push({ id: 'home', ...home, home: true, color: resource.color, title: `Start: ${home.label}` });
-  for (const { r } of list) if (located(r)) pins.push({ id: r.id, lat: r.lat, lon: r.lon, color: '#fff', open: true, title: title(r), sub: [r.city, fmtDuration(r.duration), r.priority].filter(Boolean).join(' · '), focus: r.workOrder.id === focus, onClick: () => (resource ? toggle(`r:${r.id}`) : openItem({ req: r })) });
+  for (const { r } of list) if (located(r)) pins.push({ id: r.id, lat: r.lat, lon: r.lon, color: '#fff', open: true, service: !!r.service, title: title(r), sub: [r.city, fmtDuration(r.duration), r.priority].filter(Boolean).join(' · '), focus: itemId(r) === focus, onClick: () => (resource ? toggle(`r:${r.id}`) : openItem({ req: r })) });
   if (resource) {
     stops.forEach((s, i) => pins.push({ id: s.key, lat: s.lat, lon: s.lon, label: String(i + 1), color: resource.color, title: `${s.name} ${s.account ?? ''}`, sub: `Ankunft ${clock(slots[i].arrive)} Uhr`, onClick: () => openItem(s.req ? { req: s.req } : { booking: s.booking! }) }));
     if (route) lines.push({ id: 'route', path: route.path, color: resource.color, dashed: route.estimated });
@@ -250,8 +253,8 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
           {!reqs && !error && <Loading rows={4} />}
           {reqs && !list.length && <Empty title="Nichts einzuplanen" />}
           {list.map(({ r, far }) => (
-            <button key={r.id} className={`req${r.workOrder.id === focus ? ' focus' : ''}`} disabled={!!resource && !located(r)} onClick={() => (resource ? toggle(`r:${r.id}`) : openItem({ req: r }))}>
-              <span className="line"><strong>{r.name}</strong><span>{fmtDuration(r.duration)}</span></span>
+            <button key={r.id} className={`req kind-${kindOf(r)}${itemId(r) === focus ? ' focus' : ''}`} disabled={!!resource && !located(r)} onClick={() => (resource ? toggle(`r:${r.id}`) : openItem({ req: r }))}>
+              <span className="line"><strong><KindIcon item={r} />{r.name}</strong><span>{fmtDuration(r.duration)}</span></span>
               <span>{r.account ?? 'Ohne Firma'}</span>
               <span className="muted">{[r.city, r.priority, r.to && `bis ${fmtDate(r.to)}`, !located(r) ? 'ohne Koordinaten' : resource && far != null && `${km(far)} entfernt`].filter(Boolean).join(' · ')}</span>
             </button>))}
@@ -259,7 +262,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
       </aside>
       <div className="map-area">
         <PlanMap pins={pins} lines={lines} mapKey={mapKey.data} fitKey={`${ctx}|${ready}|${saved?.id ?? ''}`} />
-        <div className="legend"><span><i className="open" />einzuplanen</span><span><i className="num">1</i>{resource ? 'Stopp der Tour' : 'gebucht, Farbe je Ressource'}</span>{without > 0 && <span>{without} ohne Koordinaten</span>}</div>
+        <div className="legend">{reqs?.some((r) => r.workOrder) && <span><i className="open" />Auftrag einzuplanen</span>}{reqs?.some((r) => r.service) && <span><i className="open service" />Serviceaktivität einzuplanen</span>}<span><i className="num">1</i>{resource ? 'Stopp der Tour' : 'gebucht, Farbe je Ressource'}</span>{without > 0 && <span>{without} ohne Koordinaten</span>}</div>
       </div>
       {saving && resource && <SaveDialog initial={saved?.name ?? `Tour ${resource.name} ${fmtDate(date)}`} status={saved?.status ?? TOUR_PLANNED} busy={busy} booked={changes.filter((c) => c.s.req).length} moved={changes.filter((c) => c.s.booking).length} late={changes.filter((c) => outside(c.s, c.slot)).length} onClose={() => setSaving(false)} onSave={save} />}
       {removing && saved && <Dialog title="Tour löschen" onClose={() => setRemoving(false)} footer={<><button className="btn" onClick={() => setRemoving(false)}>Abbrechen</button>

@@ -23,6 +23,20 @@ export const PHASE_LABEL: Record<number, string> = {
   690970000: 'Geplant', 690970001: 'Anfahrt', 690970002: 'Pause', 690970003: 'In Arbeit', 690970004: 'Abgeschlossen', 690970005: 'Storniert',
 };
 
+/**
+ * Status der Serviceaktivität (statuscode) mit zugehörigem statecode und der Phase, die ihm auf der Tafel entspricht.
+ * Buchungsstatus für Serviceaktivitäten tragen dieselben Werte in msdyn_serviceappointmentstatus.
+ */
+export const SERVICE_STATUS: Record<number, { state: number; phase: number }> = {
+  1: { state: 0, phase: PHASE.scheduled }, 2: { state: 0, phase: PHASE.scheduled }, 3: { state: 3, phase: PHASE.scheduled }, 4: { state: 3, phase: PHASE.scheduled },
+  6: { state: 3, phase: PHASE.inProgress }, 7: { state: 3, phase: PHASE.inProgress }, 8: { state: 1, phase: PHASE.completed }, 9: { state: 2, phase: PHASE.canceled }, 10: { state: 2, phase: PHASE.canceled },
+};
+export const SERVICE = { requested: 1, reserved: 4, canceled: 9 } as const;
+/** msdyn_worklocation am Bedarf: vor Ort beim Kunden oder ortsunabhängig */
+export const WORK_PLACE = { onSite: 690970000, anywhere: 690970002 } as const;
+/** Abgesagter Bedarf (msdyn_requirementstatus.msdyn_status) */
+export const REQUIREMENT_CANCELED = 690970002;
+
 /** Sichtbarer Arbeitstag der Plantafel und Raster beim Ziehen */
 export const BOARD = { startHour: 6, endHour: 20, workStart: 8, workEnd: 17, snapMinutes: 15, defaultDuration: 60 };
 

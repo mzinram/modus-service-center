@@ -6,13 +6,13 @@ import { LayerGroup, LayersControl, MapContainer, Marker, Polyline, Popup, TileL
 export interface Pin {
   id: string; lat: number; lon: number; color: string; title: string; sub?: string;
   /** Nummer in der Tour */
-  label?: string; home?: boolean; /** noch nicht eingeplant */ open?: boolean; muted?: boolean; focus?: boolean; onClick?: () => void;
+  label?: string; home?: boolean; /** noch nicht eingeplant */ open?: boolean; /** offene Serviceaktivität statt Arbeitsauftrag */ service?: boolean; muted?: boolean; focus?: boolean; onClick?: () => void;
 }
 export interface Line { id: string; path: [number, number][][]; color: string; dashed?: boolean }
 
 const icon = (p: Pin, count: number) => L.divIcon({
   className: `pin-host${p.muted ? ' muted' : ''}${p.focus ? ' focus' : ''}`, iconSize: [30, 30], iconAnchor: p.home ? [15, 15] : [15, 34], popupAnchor: [0, -32], tooltipAnchor: [0, -30],
-  html: p.home ? `<span class="pin-home" style="border-color:${p.color}"></span>` : `<span class="pin${p.open ? ' open' : ''}" style="background:${p.color}"><b>${p.label ?? (count > 1 ? count : '')}</b></span>`,
+  html: p.home ? `<span class="pin-home" style="border-color:${p.color}"></span>` : `<span class="pin${p.open ? ' open' : ''}${p.service ? ' service' : ''}" style="background:${p.color}"><b>${p.label ?? (count > 1 ? count : '')}</b></span>`,
 });
 
 /** Azure Maps mit dem Schlüssel der Umgebung, sonst OpenStreetMap */

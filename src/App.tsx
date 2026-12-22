@@ -69,7 +69,7 @@ export default function App() {
             {r.to === 'inbox' && <Inbox />}
             {r.to === 'tickets' && <Tickets filter={r.filter} />}
             {r.to === 'orders' && <Orders />}
-            {r.to === 'board' && <Board focusWorkOrder={r.workOrderId} />}
+            {r.to === 'board' && <Board focus={r.itemId} />}
             {r.to === 'ticket' && <TicketView id={r.id} />}
           </Screen>))}</main>
       </div>

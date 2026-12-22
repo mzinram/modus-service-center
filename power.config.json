@@ -213,6 +213,21 @@
           "entitySetName": "bookableresourcebookingheaders",
           "logicalName": "bookableresourcebookingheader",
           "isHidden": false
+        },
+        "serviceaktivit_ten": {
+          "entitySetName": "serviceappointments",
+          "logicalName": "serviceappointment",
+          "isHidden": false
+        },
+        "services": {
+          "entitySetName": "services",
+          "logicalName": "service",
+          "isHidden": false
+        },
+        "anforderungsstatus": {
+          "entitySetName": "msdyn_requirementstatuses",
+          "logicalName": "msdyn_requirementstatus",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

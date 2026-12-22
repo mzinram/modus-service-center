@@ -170,13 +170,25 @@ export interface NewWorkOrder {
   windowEnd?: string;
 }
 
+/** Serviceaktivität (serviceappointment) zu einem Ticket */
+export interface ServiceActivity {
+  id: string; title: string; text?: string; service?: Ref; place?: string; status: number; statusName: string; duration: number; createdOn: string;
+  /** Termin laut Buchungen; ohne ihn ist die Aktivität noch einzuplanen */
+  start?: string; end?: string; people: string[];
+}
+export interface ServiceType extends Ref { duration?: number }
+export interface NewServiceActivity { ticketId: string; service: Ref; title: string; text?: string; duration: number; windowStart?: string; windowEnd?: string; /** Kunde des Tickets */ customer?: Ref; /** Firma, bei der gearbeitet wird; ohne sie ist die Aktivität ortsunabhängig */ site?: Ref }
+
+/** Offener Bedarf: was noch einzuplanen ist */
 export interface Requirement {
   id: string;
   name: string;
   duration: number;
   from?: string;
   to?: string;
-  workOrder: Ref;
+  /** genau eines von beiden: Arbeitsauftrag oder Serviceaktivität */
+  workOrder?: Ref;
+  service?: Ref;
   account?: string;
   accountId?: string;
   city?: string;
@@ -189,7 +201,7 @@ export interface Requirement {
 }
 
 export interface Place { lat: number; lon: number; label: string }
-export interface Resource { id: string; name: string; kind?: string; color: string; person?: boolean; /** Startort laut Ressource: eigene Adresse oder Standort der Organisationseinheit */ home?: Place }
+export interface Resource { id: string; name: string; kind?: string; color: string; person?: boolean; /** Person, die nicht im eigenen Haus arbeitet (Ressource vom Typ Kontakt oder Firma) */ external?: boolean; /** Startort laut Ressource: eigene Adresse oder Standort der Organisationseinheit */ home?: Place }
 /** Zuordnung zu einem Team (Crew) von Field Service mit Zeitraum */
 export interface Membership { id: string; teamId: string; teamName: string; /** falsch bei Pools und deaktivierten Teams */ crew: boolean; person: Ref; leader: boolean; start: string; end: string }
 export interface TeamMember { id: string; leader: boolean }
@@ -210,6 +222,7 @@ export interface Booking {
   /** Field-Service-Status 690970000 … 690970005 */
   phase: number;
   workOrder?: Ref;
+  service?: Ref;
   /** Buchungen der übrigen Teammitglieder für denselben Einsatz. Zeit und Status gelten immer für alle. */
   mates?: { id: string; resourceId: string; name: string; phase: number }[];
   /** Fahrzeit in Minuten; sie liegt am Anfang der Buchung */
@@ -252,6 +265,6 @@ export interface TourStop {
 }
 export interface Tour extends TourHead { start?: Place; optimized: boolean; url?: string; stops: TourStop[] }
 
-export interface BookingStatus { id: string; name: string; phase: number }
+export interface BookingStatus { id: string; name: string; phase: number; /** Status der Serviceaktivität; fehlt bei Status für Arbeitsaufträge */ service?: number }
 
 export interface Me { id: string; name: string }

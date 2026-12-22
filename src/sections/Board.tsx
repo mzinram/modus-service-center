@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
-  ArrowClockwiseRegular, EditRegular, PeopleAddRegular, PeopleTeamRegular, ChevronLeftRegular, ChevronRightRegular, MapRegular, PanelLeftContractRegular, PanelLeftExpandRegular, SearchRegular, ZoomInRegular, ZoomOutRegular,
+  ArrowClockwiseRegular, EditRegular, PeopleAddRegular, PeopleTeamRegular, ChevronLeftRegular, ChevronRightRegular, MapRegular, PanelLeftContractRegular, PanelLeftExpandRegular, PersonSupportRegular, SearchRegular, WrenchRegular, ZoomInRegular, ZoomOutRegular,
 } from '@fluentui/react-icons';
 import { errorText, useAction, useApp, useLoad } from '../app-context';
 import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime } from '../format';
 import { BatchDialog } from '../board/BatchDialog';
 import { TeamDialog } from '../board/TeamDialog';
-import { addDays, atHour, chain, crewText, dayTeams, spanText, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
+import { KindIcon } from '../board/KindIcon';
+import { addDays, atHour, chain, crewText, dayTeams, itemId, kindOf, spanText, type Kind, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
 import { TourPlanner, type Draft } from '../board/TourPlanner';
 import { TourWeek } from '../board/TourWeek';
 import type { Absence, Booking, DayTeam, Requirement, Resource } from '../types';
@@ -20,6 +21,7 @@ const WORKDAY: Hours = [BOARD.startHour, BOARD.endHour];
 const FULLDAY: Hours = [0, 24];
 type View = 'day' | 'week' | 'map' | 'tours';
 const VIEWS: [View, string][] = [['day', 'Tag'], ['week', 'Woche'], ['map', 'Karte'], ['tours', 'Touren']];
+const KINDS: [Kind | 'all', string, ReactNode][] = [['all', 'Beides', null], ['order', 'Arbeitsaufträge', <WrenchRegular className="kind-icon order" />], ['service', 'Serviceaktivitäten', <PersonSupportRegular className="kind-icon service" />]];
 const SORTS: Record<string, [string, (a: Requirement, b: Requirement) => number]> = {
   new: ['Neueste zuerst', (a, b) => b.createdOn.localeCompare(a.createdOn)],
   due: ['Früheste Frist zuerst', (a, b) => (a.to ?? '9').localeCompare(b.to ?? '9')],
@@ -33,7 +35,7 @@ const endFor = (start: Date, minutes: number) => new Date(Math.min(start.getTime
 type Item = { req: Requirement; booking?: undefined } | { booking: Booking; req?: undefined };
 type Drag = Item & { /** angehakte Aufträge, die zusammen gezogen werden */ batch?: Requirement[]; /** Zeile, in der das Ziehen begann */ cell?: string; mode: 'move' | 'resize'; x: number; y: number; /** Minuten zwischen Buchungsbeginn und Griffpunkt */ grab: number; active?: boolean; target?: { resourceId: string; start: Date; end: Date } };
 
-export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
+export function Board({ focus }: { focus?: string }) {
   const { data, notify, refresh } = useApp();
   const { busy, run } = useAction();
   const [view, setView] = useState<View>('day');
@@ -51,6 +53,10 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const [tourId, setTourId] = useState<string>();
   // Liegt hier und nicht im Planer, damit ein Entwurf den Wechsel der Ansicht übersteht
   const [draft, setDraft] = useState<Draft>({ ctx: '' });
+  const [kind, setKind] = useState<Kind | 'all'>('all');
+  // Wer gezielt zu einem Auftrag oder einer Serviceaktivität kommt, soll sie auch sehen
+  const [seen, setSeen] = useState(focus);
+  if (seen !== focus) { setSeen(focus); setKind('all'); }
   const [picked, setPicked] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
   const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; day?: Date; preset: string[] }>();
@@ -66,24 +72,25 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const off = useLoad(() => data.absences(from.toISOString(), addDays(from, days.length).toISOString()), `off-${range}`);
   const groups = useLoad(() => data.memberships(from.toISOString(), addDays(from, days.length).toISOString()), `g-${range}`, true);
   const reqs = useLoad(() => data.requirements(), 'requirements', true);
-  const jump = useLoad(() => (focusWorkOrder ? data.bookingDate(focusWorkOrder) : Promise.resolve(undefined)), focusWorkOrder ?? '-');
+  const jump = useLoad(() => (focus ? data.bookingDate(focus) : Promise.resolve(undefined)), focus ?? '-');
   const [jumped, setJumped] = useState<string>();
-  if (jump.data && focusWorkOrder && jumped !== focusWorkOrder) { setJumped(focusWorkOrder); setView('day'); setDate(startOfDay(new Date(jump.data))); }
+  if (jump.data && focus && jumped !== focus) { setJumped(focus); setView('day'); setDate(startOfDay(new Date(jump.data))); }
 
   const hasBooking = (r: Resource) => !!books.data?.some((b) => b.resourceId === r.id);
   // Der gesuchte Auftrag bleibt sichtbar, auch wenn der Filter seine Ressource ausblendet
-  const isFocus = (r: Resource) => !!focusWorkOrder && !!books.data?.some((b) => b.resourceId === r.id && b.workOrder?.id === focusWorkOrder);
+  const isFocus = (r: Resource) => !!focus && !!books.data?.some((b) => b.resourceId === r.id && itemId(b) === focus);
   const kinds = [...new Set(res.data?.filter((r) => !r.person).map((r) => r.kind).filter((k): k is string => !!k))];
-  const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) && (!show || isFocus(r) || (show === 'person' ? r.person : show === 'booked' ? hasBooking(r) : show === 'free' ? !hasBooking(r) : r.kind === show))) ?? [];
-  const shownReqs = reqs.data?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
-    .sort((a, b) => Number(b.workOrder.id === focusWorkOrder) - Number(a.workOrder.id === focusWorkOrder) || SORTS[sort][1](a, b));
+  const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) && (!show || isFocus(r) || (show === 'person' ? r.person && !r.external : show === 'people' ? r.person : show === 'external' ? r.external : show === 'booked' ? hasBooking(r) : show === 'free' ? !hasBooking(r) : r.kind === show))) ?? [];
+  const openReqs = reqs.data?.filter((r) => kind === 'all' || kindOf(r) === kind);
+  const shownReqs = openReqs?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
+    .sort((a, b) => Number(itemId(b) === focus) - Number(itemId(a) === focus) || SORTS[sort][1](a, b));
 
   const teamsOn = (d: Date) => dayTeams(groups.data ?? [], d);
   const teams = teamsOn(date);
-  const batchReqs = picked.flatMap((id) => reqs.data?.find((r) => r.id === id) ?? []);
+  const batchReqs = picked.flatMap((id) => openReqs?.find((r) => r.id === id) ?? []);
   // Teams stehen oben, in der Tagesansicht mit ihren Mitgliedern. In der Woche kann die Besetzung je Tag wechseln.
   const found = (t: DayTeam) => `${t.name} ${crewText(t)}`.toLowerCase().includes(q.toLowerCase());
-  const showTeams = !show || show === 'person';
+  const showTeams = !show || show === 'person' || show === 'people';
   const teamRows = view === 'day' && showTeams ? teams.filter(found) : [];
   const weekTeams = view === 'week' && showTeams ? days.map(teamsOn) : [];
   const weekRows = [...new Map(weekTeams.flat().filter(found).map((t) => [t.id, t])).keys()].map((id) => weekTeams.map((day) => day.find((t) => t.id === id)));
@@ -226,41 +233,42 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
           <input type="date" aria-label="Datum wählen" value={isoDay(date)} onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T00:00`))} />
           <strong>{title}</strong>
         </div>
-        <div className="board-tools push">
-          {(view === 'day' || view === 'week') && <select aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
+        <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>
+        <button className="icon-btn" onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
+        {view !== 'tours' && <div className="board-tools">
+          <div className="tabs kind-switch" role="group" aria-label="Was die Plantafel zeigt">{KINDS.map(([k, name, icon]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{icon}{name}</button>)}</div>
+          {(view === 'day' || view === 'week') && <select className="push" aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="people">Interne und externe Personen</option><option value="external">Nur Externe</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
           {view === 'day' && <>
             <label className="check"><input type="checkbox" checked={hours === FULLDAY} onChange={(e) => setHours(e.target.checked ? FULLDAY : WORKDAY)} />24 Std.</label>
             <button className="icon-btn" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)} aria-label="Zeitachse verkleinern"><ZoomOutRegular /></button>
             <button className="icon-btn" disabled={zoom >= 4} onClick={() => setZoom(zoom + 0.5)} aria-label="Zeitachse vergrößern"><ZoomInRegular /></button></>}
-        </div>
-        <div className="tabs" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>
-        <button className="icon-btn" onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
+        </div>}
       </header>
 
-      {view === 'map' && <TourPlanner date={date} resources={res.data ?? []} bookings={books.data} reqs={reqs.data} absences={off.data ?? []} error={res.error ?? books.error ?? reqs.error} retry={() => { res.reload(); books.reload(); reqs.reload(); }}
-        resourceId={driver} onResource={setDriver} tourId={tourId} onTour={setTourId} draft={draft} setDraft={setDraft} openItem={setEdit} focus={focusWorkOrder} />}
+      {view === 'map' && <TourPlanner date={date} resources={res.data ?? []} bookings={books.data} reqs={openReqs} absences={off.data ?? []} error={res.error ?? books.error ?? reqs.error} retry={() => { res.reload(); books.reload(); reqs.reload(); }}
+        resourceId={driver} onResource={setDriver} tourId={tourId} onTour={setTourId} draft={draft} setDraft={setDraft} openItem={setEdit} focus={focus} />}
       {view === 'tours' && <TourWeek days={days} onOpen={(t) => planTour(t.resource?.id, t.id, new Date(`${t.date}T00:00`))} onPlan={(d) => planTour(undefined, undefined, d)} />}
       {(view === 'day' || view === 'week') && <div className={`board-body${pane ? '' : ' no-pane'}`}>
-        {!pane && <button className="pane-open" onClick={() => setPane(true)} aria-label="Einzuplanende Aufträge einblenden"><PanelLeftExpandRegular /><span>Einzuplanen {reqs.data?.length ?? ''}</span></button>}
+        {!pane && <button className="pane-open" onClick={() => setPane(true)} aria-label="Einzuplanende Aufträge einblenden"><PanelLeftExpandRegular /><span>Einzuplanen {openReqs?.length ?? ''}</span></button>}
         {pane && <section className="req-pane" aria-label="Offene Bedarfe">
-          <h3>Einzuplanen<span className="count">{reqs.data?.length ?? '–'}</span><button className="icon-btn small push" onClick={() => setPane(false)} aria-label="Einzuplanende Aufträge ausblenden" title="Ausblenden"><PanelLeftContractRegular /></button></h3>
+          <h3>Einzuplanen<span className="count">{openReqs?.length ?? '–'}</span><button className="icon-btn small push" onClick={() => setPane(false)} aria-label="Einzuplanende Aufträge ausblenden" title="Ausblenden"><PanelLeftContractRegular /></button></h3>
           <div className="search"><SearchRegular /><input type="search" aria-label="Bedarfe durchsuchen" placeholder="Auftrag, Firma oder Ort" value={rq} onChange={(e) => setRq(e.target.value)} /></div>
           <select aria-label="Bedarfe sortieren" value={sort} onChange={(e) => setSort(e.target.value)}>{Object.entries(SORTS).map(([k, [name]]) => <option key={k} value={k}>{name}</option>)}</select>
           {reqs.error && <Failed text={reqs.error} retry={reqs.reload} />}
           {reqs.loading && <Loading rows={4} />}
-          {shownReqs?.length === 0 && <Empty title="Nichts einzuplanen">{rq ? 'Kein Bedarf passt zur Suche.' : 'Neue Arbeitsaufträge erscheinen hier.'}</Empty>}
+          {shownReqs?.length === 0 && <Empty title="Nichts einzuplanen">{rq ? 'Kein Bedarf passt zur Suche.' : kind === 'service' ? 'Serviceaktivitäten legst du im Ticket an.' : 'Neue Arbeitsaufträge erscheinen hier.'}</Empty>}
           <div className="req-list">{shownReqs?.map((r) => (
-            <div key={r.id} className={`req-item${picked.includes(r.id) ? ' picked' : ''}`}><button className={`req${r.workOrder.id === focusWorkOrder ? ' focus' : ''}`} onPointerDown={(e) => begin(e, { req: r })} onClick={() => open({ req: r })}>
-              <span className="line"><strong>{r.name}</strong><span>{fmtDuration(r.duration)}</span></span>
+            <div key={r.id} className={`req-item${picked.includes(r.id) ? ' picked' : ''}`}><button className={`req kind-${kindOf(r)}${itemId(r) === focus ? ' focus' : ''}`} onPointerDown={(e) => begin(e, { req: r })} onClick={() => open({ req: r })}>
+              <span className="line"><strong><KindIcon item={r} />{r.name}</strong>{!r.service && <span>{fmtDuration(r.duration)}</span>}</span>
               <span>{r.account ?? 'Ohne Firma'}</span>
-              <span className="muted">{[r.city, r.priority, r.from && `ab ${fmtDate(r.from)}`, r.to && `bis ${fmtDate(r.to)}`].filter(Boolean).join(' · ')}</span>
+              <span className="muted">{[r.service && fmtDuration(r.duration), r.city, r.priority, r.from && `ab ${fmtDate(r.from)}`, r.to && `bis ${fmtDate(r.to)}`].filter(Boolean).join(' · ')}</span>
             </button><input type="checkbox" aria-label={`${r.name} auswählen`} title="Für gemeinsames Einplanen auswählen" checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></div>
           ))}</div>
           {batchReqs.length > 0 && <div className="batch"><strong>{batchReqs.length} ausgewählt, {fmtDuration(batchReqs.reduce((sum, r) => sum + r.duration, 0))}</strong><button className="link" onClick={() => setPicked([])}>Aufheben</button><button className="btn primary" disabled={!books.data || !res.data} onClick={() => setBatch(true)}>Einplanen</button></div>}
           <p className="muted small-text">Auf die Tafel ziehen oder anklicken. Angehakte Aufträge lassen sich zusammen einplanen.</p>
         </section>}
 
-        <section className={`grid-pane ${view}`} aria-label="Plantafel" style={{ '--wide': view === 'day' ? `${(hours[1] - hours[0]) * 55 * zoom}px` : '770px' } as CSSProperties}>
+        <section className={`grid-pane ${view}${kind === 'all' ? '' : ` only-${kind}`}`} aria-label="Plantafel" style={{ '--wide': view === 'day' ? `${(hours[1] - hours[0]) * 55 * zoom}px` : '770px' } as CSSProperties}>
           <div className="grid-head">
             <div className="res-cell"><input type="search" aria-label="Ressourcen filtern" placeholder="Suchen" value={q} onChange={(e) => setQ(e.target.value)} />
               <button className="btn small" disabled={!res.data || !groups.data} aria-label="Team bilden" title={groups.error ?? 'Team für einen Tag oder Zeitraum bilden'} onClick={() => setTeamEdit({ preset: [] })}><PeopleAddRegular />Team</button></div>
@@ -271,19 +279,19 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
           {(res.error || books.error) && <Failed text={(res.error ?? books.error)!} retry={() => { res.reload(); books.reload(); }} />}
           {res.loading && <Loading rows={8} />}
           {groups.error && <Failed text={`Teams konnten nicht geladen werden. ${groups.error}`} retry={groups.reload} />}
-          {res.data && !rows.length && !teamRows.length && !weekRows.length && <Empty title="Keine Ressource gefunden" />}
+          {res.data && !rows.length && !teamRows.length && !weekRows.length && <Empty title="Keine Ressource gefunden">{show === 'external' ? 'Externe legst du in Field Service als Ressource vom Typ Kontakt oder Firma an und zeigst sie auf der Plantafel an.' : undefined}</Empty>}
           {teamRows.map((t) => {
             const people = peopleOf(t.id), lead = res.data?.find((r) => r.id === people[0]);
             return <div key={t.id} className="team-block" role="group" aria-label={t.name}>
-              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={hours} off={[]} bookings={jointOf(people)} drag={drag} begin={begin} open={open} focus={focusWorkOrder}
+              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={hours} off={[]} bookings={jointOf(people)} drag={drag} begin={begin} open={open} focus={focus}
                 head={<div className="res-cell team" onDragOver={(e) => !t.fixed && e.preventDefault()} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (!t.fixed && res.data?.some((r) => r.id === id)) setTeamEdit({ team: t, preset: [id] }); }}>
                   <PeopleTeamRegular /><span><strong>{t.name}</strong><small title={crewText(t)}>{crewText(t)}</small>{!t.fixed && addDays(new Date(t.start), 1) < new Date(t.end) && <small title={spanText(new Date(t.start), new Date(t.end))}>bis {fmtDate(addDays(new Date(t.end), -1))}</small>}</span><button className="icon-btn small" onClick={() => setTeamEdit({ team: t, preset: [] })} aria-label={`${t.name} bearbeiten`} title="Team bearbeiten"><EditRegular /></button></div>} />
-              {people.flatMap((id) => res.data?.find((r) => r.id === id) ?? []).map((r) => <DayRow key={r.id} r={r} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
+              {people.flatMap((id) => res.data?.find((r) => r.id === id) ?? []).map((r) => <DayRow key={r.id} r={r} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
             </div>; })}
-          {weekRows.map((w) => <TeamWeekRow key={w.find(Boolean)!.id} week={w} days={days} color={res.data?.find((r) => r.id === w.find(Boolean)!.members[0].person.id)?.color} bookingsOf={(t) => jointOf(t.members.map((m) => m.person.id))} onEdit={(team, day) => setTeamEdit({ team, day, preset: [] })} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
+          {weekRows.map((w) => <TeamWeekRow key={w.find(Boolean)!.id} week={w} days={days} color={res.data?.find((r) => r.id === w.find(Boolean)!.members[0].person.id)?.color} bookingsOf={(t) => jointOf(t.members.map((m) => m.person.id))} onEdit={(team, day) => setTeamEdit({ team, day, preset: [] })} drag={drag} begin={begin} open={open} focus={focus} />)}
           {rows.map((r) => view === 'day'
-            ? <DayRow key={r.id} r={r} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />
-            : <WeekRow key={r.id} r={r} days={days} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} teamOn={(d) => teamsOn(d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
+            ? <DayRow key={r.id} r={r} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />
+            : <WeekRow key={r.id} r={r} days={days} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} teamOn={(d) => teamsOn(d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
         </section>
       </div>}
 
@@ -318,7 +326,8 @@ function ResCell({ r, bookings, days, onTour, onJoin }: { r: Resource; bookings:
     </div>
   );
 }
-const phaseClass = (b: Booking) => (b.phase === PHASE.completed ? 'done' : b.phase === PHASE.scheduled ? 'planned' : 'running');
+const phaseClass = (b: Booking) => `kind-${kindOf(b)} ${b.phase === PHASE.completed ? 'done' : b.phase === PHASE.scheduled ? 'planned' : 'running'}`;
+const kindName = (b: Booking) => ({ order: 'Arbeitsauftrag ', service: 'Serviceaktivität ' })[kindOf(b)!] ?? '';
 
 function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTour, onJoin, head }: RowProps & { date: Date; hours: Hours; onTour?: () => void; onJoin?: (id: string) => void; head?: ReactNode }) {
   const zero = atHour(date, hours[0]).getTime();
@@ -343,11 +352,11 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
         {sameDay(date, now) && now.getHours() >= hours[0] && now.getHours() < hours[1] && <span className="now" style={{ left: `${pos(now.getTime())}%` }} />}
         {off.map((a) => { const s = spanOf(a), left = pos(s.start); return <span key={a.id} className="absent" style={{ left: `${left}%`, width: `${pos(s.end) - left}%` }}>{a.name}</span>; })}
         {placed.map(({ b, lane, left, width, travel }) => (
-          <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && b.workOrder?.id === focus ? ' focus' : ''}`}
+          <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`}
             style={{ left: `${left}%`, width: `max(${width}%, 22px)`, top: 5 + lane * 46, borderLeftColor: r.color }}
-            title={`${b.name}, ${fmtTime(b.start)} bis ${fmtTime(b.end)} Uhr, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.travel ? `\nAnfahrt ${fmtDuration(b.travel)}` : ''}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
+            title={`${kindName(b)}${b.name}, ${fmtTime(b.start)} bis ${fmtTime(b.end)} Uhr, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.travel ? `\nAnfahrt ${fmtDuration(b.travel)}` : ''}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
             onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
-            {travel > 0 && <i className="travel" style={{ width: `${travel}%` }} />}<strong>{!!b.mates?.length && <PeopleTeamRegular aria-label="Teamtermin" />}{b.name}</strong><span>{b.account ?? b.statusName}</span>
+            {travel > 0 && <i className="travel" style={{ width: `${travel}%` }} />}<strong>{!!b.mates?.length && <PeopleTeamRegular aria-label="Teamtermin" />}<KindIcon item={b} />{b.name}</strong><span>{b.account ?? b.statusName}</span>
             {movable(b) && <i className="resize" onPointerDown={(e) => begin(e, { booking: b }, 'resize')} />}
           </button>
         ))}
@@ -378,10 +387,10 @@ function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn, onJ
 
 function WeekBookings({ day, color, bookings, drag, begin, open, focus }: Omit<RowProps, 'r' | 'off'> & { day: Date; color: string }) {
   return bookings.filter((b) => new Date(b.start) < addDays(day, 1) && new Date(b.end) > day).map((b) => (
-    <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && b.workOrder?.id === focus ? ' focus' : ''}`} style={{ borderLeftColor: color }}
-      title={`${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
+    <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`} style={{ borderLeftColor: color }}
+      title={`${kindName(b)}${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
       onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
-      <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><span>{b.name}</span>
+      <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><KindIcon item={b} /><span>{b.name}</span>
     </button>
   ));
 }

@@ -1,8 +1,8 @@
-import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
+import { ACTIVE_STATUS, PHASE, PHASE_LABEL, SERVICE_STATUS, STATUS } from '../config';
 import { minutesBetween } from '../format';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  DayTeam, Membership, TeamPart, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
+  DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
 import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
@@ -79,15 +79,23 @@ export class DemoProvider implements DataProvider {
     { id: 'r3', name: '00874', duration: 90, workOrder: ref('w10', '00874'), ...site(3), priority: 'Hoch', createdOn: ago(26), to: at(2, 17) },
     { id: 'r4', name: '00875', duration: 60, workOrder: ref('w11', '00875'), ...site(4), priority: 'Normal', createdOn: ago(30) },
     { id: 'r5', name: '00876', duration: 45, workOrder: ref('w12', '00876'), ...site(5), priority: 'Normal', createdOn: ago(44) },
+    { id: 'sa1', name: 'Einweisung Steuerung VK-200', duration: 90, service: ref('sa1', 'Einweisung Steuerung VK-200'), ...site(0), ticketId: 'k1', createdOn: ago(50) },
+    { id: 'sa2', name: 'Ferndiagnose Backofen', duration: 30, service: ref('sa2', 'Ferndiagnose Backofen'), account: ACCOUNTS[2].name, accountId: ACCOUNTS[2].id, address: 'Im Haus oder aus der Ferne', ticketId: 'k2', createdOn: ago(52) },
+  ];
+  private acts: (Omit<ServiceActivity, 'start' | 'end' | 'people'> & { ticketId: string })[] = [
+    { id: 'sa1', ticketId: 'k1', title: 'Einweisung Steuerung VK-200', text: 'Bedienpersonal nach der Reparatur einweisen.', service: ref('sv2', 'Einweisung'), place: SITES.a1.address, status: 1, statusName: 'Angefordert', duration: 90, createdOn: ago(50) },
+    { id: 'sa2', ticketId: 'k2', title: 'Ferndiagnose Backofen', service: ref('sv1', 'Beratung'), place: 'Im Haus oder aus der Ferne', status: 1, statusName: 'Angefordert', duration: 30, createdOn: ago(52) },
+    { id: 'sa3', ticketId: 'k4', title: 'Beratung Wartungsvertrag', service: ref('sv1', 'Beratung'), place: SITES.a2.address, status: 4, statusName: 'Reserviert', duration: 60, createdOn: ago(70) },
   ];
   private off: Absence[] = [{ id: 'o1', resourceId: 't2', name: 'Fortbildung', start: at(0, 8), end: at(0, 12) }];
   private tourList: Tour[] = [];
-  private res: Resource[] = ['Techniker Nord', 'Techniker Süd', 'Techniker West', 'Technikerin Ost', 'Servicefahrzeug 1'].map((name, i) => ({ id: `t${i}`, name, kind: i === 4 ? 'Ausrüstung' : 'Benutzer', person: i < 4, home: [{ lat: 52.0302, lon: 8.5325, label: 'Niederlassung Bielefeld' }, { lat: 51.9032, lon: 8.3858, label: 'Niederlassung Gütersloh' }][i % 2], color: RESOURCE_COLORS[i] }));
+  private res: Resource[] = ['Techniker Nord', 'Techniker Süd', 'Techniker West', 'Technikerin Ost', 'Servicefahrzeug 1', 'Kälte Partner Nord'].map((name, i) => ({ id: `t${i}`, name, kind: ['Benutzer', 'Ausrüstung', 'Kontakt'][Math.max(0, i - 3)], person: i !== 4, external: i === 5, home: [{ lat: 52.0302, lon: 8.5325, label: 'Niederlassung Bielefeld' }, { lat: 51.9032, lon: 8.3858, label: 'Niederlassung Gütersloh' }][i % 2], color: RESOURCE_COLORS[i] }));
   private books: Booking[] = [
     { id: 'b1', name: '00871', resourceId: 't0', start: at(0, 8), end: at(0, 10, 30), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w1', '00871'), ...site(1) },
     { id: 'b2', name: '00868', resourceId: 't1', start: at(0, 9), end: at(0, 12), statusId: 'p3', statusName: 'In Arbeit', phase: PHASE.inProgress, workOrder: ref('w9', '00868'), ...site(0) },
     { id: 'b3', name: '00866', resourceId: 't1', start: at(0, 11), end: at(0, 13), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w8', '00866'), ...site(2) },
     { id: 'b4', name: '00860', resourceId: 't3', start: at(1, 7, 30), end: at(1, 11), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w7', '00860'), ...site(1) },
+    { id: 'b5', name: 'Beratung Wartungsvertrag', resourceId: 't1', start: at(0, 14), end: at(0, 15), statusId: 's4', statusName: 'Reserviert', phase: PHASE.scheduled, service: ref('sa3', 'Beratung Wartungsvertrag'), ...site(1), ticketId: 'k4' },
   ];
 
   async me() { return ME; }
@@ -235,10 +243,23 @@ export class DemoProvider implements DataProvider {
     return copy(w);
   }
 
+  async serviceTypes() { return [{ ...ref('sv1', 'Beratung'), duration: 30 }, { ...ref('sv2', 'Einweisung'), duration: 90 }]; }
+  async serviceActivities(ticketId: string) {
+    return copy(this.acts.filter((a) => a.ticketId === ticketId).map((a) => { const own = this.books.filter((b) => b.service?.id === a.id && b.phase !== PHASE.canceled); return { ...a, start: own[0]?.start, end: own[0]?.end, people: own.map((b) => this.res.find((r) => r.id === b.resourceId)!.name) }; }));
+  }
+  async createServiceActivity(n: NewServiceActivity) {
+    const id = uid(), place = n.site ? SITES[n.site.id] : undefined, createdOn = new Date().toISOString();
+    this.acts.unshift({ id, ticketId: n.ticketId, title: n.title, text: n.text, service: n.service, place: place?.address ?? 'Im Haus oder aus der Ferne', status: 1, statusName: 'Angefordert', duration: n.duration, createdOn });
+    this.reqs.unshift({ id, name: n.title, duration: n.duration, service: ref(id, n.title), account: n.customer?.name, accountId: n.customer?.id, ...place, ticketId: n.ticketId, createdOn, from: n.windowStart, to: n.windowEnd });
+    return id;
+  }
+  async cancelServiceActivity(id: string) { this.setAct(id, 9); this.reqs = this.reqs.filter((r) => r.service?.id !== id); }
+  private setAct(id: string, status: number) { Object.assign(this.acts.find((a) => a.id === id)!, { status, statusName: ({ 1: 'Angefordert', 4: 'Reserviert', 6: 'In Bearbeitung', 8: 'Abgeschlossen', 9: 'Abgesagt' } as Record<number, string>)[status] }); }
+
   async resources() { return this.res; }
-  async bookingStatuses(): Promise<BookingStatus[]> { return Object.entries(PHASE_LABEL).map(([k, name], i) => ({ id: `p${i}`, name, phase: Number(k) })); }
+  async bookingStatuses(): Promise<BookingStatus[]> { return [...Object.entries(PHASE_LABEL).map(([k, name], i) => ({ id: `p${i}`, name, phase: Number(k) })), ...[[4, 'Reserviert'], [6, 'In Bearbeitung'], [8, 'Abgeschlossen'], [9, 'Abgesagt']].map(([k, name]) => ({ id: `s${k}`, name: String(name), phase: SERVICE_STATUS[Number(k)].phase, service: Number(k) }))]; }
   async bookings(f: string, t: string) { return copy(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
-  async bookingDate(id: string) { return this.books.find((b) => b.workOrder?.id === id)?.start; }
+  async bookingDate(id: string) { return this.books.find((b) => [b.workOrder?.id, b.service?.id].includes(id) && b.phase !== PHASE.canceled)?.start; }
   async requirements() { return copy(this.reqs); }
   private groups: Membership[] = [{ id: 'g0', teamId: 'c9', teamName: 'Servicefahrzeug 1', crew: false, person: { id: 't4', name: 'Servicefahrzeug 1' }, leader: false, start: at(-30, 0), end: at(300, 0) }];
   private crews: string[] = [];
@@ -260,8 +281,9 @@ export class DemoProvider implements DataProvider {
     const { account, accountId, city, address, lat, lon, ticketId } = r;
     this.reqs = this.reqs.filter((x) => x.id !== r.id);
     const people = typeof who === 'string' ? [{ id: uid(), resourceId: who, name: '', phase: PHASE.scheduled as number }] : who.members.map((m) => ({ id: uid(), resourceId: m.person.id, name: m.person.name, phase: PHASE.scheduled as number }));
-    for (const p of people) this.books.push({ id: p.id, name: r.name, travel, resourceId: p.resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account, accountId, city, address, lat, lon, ticketId, mates: people.length > 1 ? people.filter((x) => x !== p) : undefined });
-    const w = this.wos.find((x) => x.id === r.workOrder.id); if (w) Object.assign(w, { systemStatus: 690970001, statusName: 'Geplant' });
+    for (const p of people) this.books.push({ id: p.id, name: r.name, travel, resourceId: p.resourceId, start: start.toISOString(), end: end.toISOString(), statusId: r.service ? 's4' : 'p0', statusName: r.service ? 'Reserviert' : 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, service: r.service, account, accountId, city, address, lat, lon, ticketId, mates: people.length > 1 ? people.filter((x) => x !== p) : undefined });
+    if (r.service) this.setAct(r.service.id, 4);
+    const w = this.wos.find((x) => x.id === r.workOrder?.id); if (w) Object.assign(w, { systemStatus: 690970001, statusName: 'Geplant' });
     return people[0].id;
   }
   private sameTeam(b: Booking) { const ids = [b.id, ...(b.mates ?? []).map((m) => m.id)]; return this.books.filter((x) => ids.includes(x.id)); }
@@ -272,7 +294,14 @@ export class DemoProvider implements DataProvider {
   async setBookingStatus(b: Booking, statusId: string) {
     const s = (await this.bookingStatuses()).find((x) => x.id === statusId)!;
     for (const x of this.sameTeam(b)) Object.assign(x, { statusId, statusName: s.name, phase: s.phase, mates: x.mates?.map((m) => ({ ...m, phase: s.phase })) });
+    if (b.service && s.service) this.setAct(b.service.id, s.service);
     if (s.phase === PHASE.canceled && b.workOrder) this.reqs.unshift({ id: uid(), name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000 - (b.travel ?? 0), workOrder: b.workOrder, account: b.account, accountId: b.accountId, city: b.city, address: b.address, lat: b.lat, lon: b.lon, createdOn: new Date().toISOString() });
+  }
+  async unplan(b: Booking) {
+    await this.setBookingStatus(b, b.service ? 's9' : 'p5');
+    if (!b.service) return;
+    this.setAct(b.service.id, 1);
+    this.reqs.unshift({ id: b.service.id, name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000 - (b.travel ?? 0), service: b.service, account: b.account, accountId: b.accountId, city: b.city, address: b.address, lat: b.lat, lon: b.lon, ticketId: b.ticketId, createdOn: new Date().toISOString() });
   }
   async absences(f: string, t: string) { return copy(this.off.filter((o) => o.start < t && o.end > f)); }
 

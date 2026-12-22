@@ -22,7 +22,7 @@ export function Start() {
   const tiles: { to: 'inbox' | 'tickets' | 'orders'; title: string; icon: ReactNode; n?: number | string; text: string; error?: string }[] = [
     { to: 'inbox', title: 'Eingang', icon: <MailInboxRegular />, n: open === undefined ? undefined : `${open}${mails.data!.length >= 100 ? '+' : ''}`, text: open === 1 ? 'E-Mail ohne Ticket' : 'E-Mails ohne Ticket', error: mails.error },
     { to: 'tickets', title: 'Tickets', icon: <TicketDiagonalRegular />, n: mine.data?.length, text: late ? `bei dir, ${late} überfällig` : 'bei dir in Arbeit', error: mine.error },
-    { to: 'orders', title: 'Aufträge', icon: <WrenchRegular />, n: reqs.data?.length, text: 'warten auf einen Termin', error: reqs.error },
+    { to: 'orders', title: 'Aufträge', icon: <WrenchRegular />, n: reqs.data?.filter((r) => r.workOrder).length, text: 'warten auf einen Termin', error: reqs.error },
   ];
   const search = async (q: string) => (await data.tickets('active', q)).slice(0, 12).map((t) => ({ id: t.id, name: `${t.title} (${t.number})` }));
 
