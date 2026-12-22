@@ -194,7 +194,9 @@ export interface Resource { id: string; name: string; kind?: string; color: stri
 export interface Membership { id: string; teamId: string; teamName: string; /** falsch bei Pools und deaktivierten Teams */ crew: boolean; person: Ref; leader: boolean; start: string; end: string }
 export interface TeamMember { id: string; leader: boolean }
 /** Team, wie es an einem Tag besetzt ist */
-export interface DayTeam { id: string; name: string; /** Leitung zuerst */ members: Membership[]; /** gilt nicht genau für diesen Tag und wird deshalb in Field Service gepflegt */ fixed: boolean }
+export interface DayTeam { id: string; name: string; /** Leitung zuerst */ members: Membership[]; /** Zeitraum mit genau dieser Besetzung */ start: string; end: string; /** Die Mitglieder haben verschiedene Zeiträume, das Team wird deshalb in Field Service gepflegt */ fixed: boolean }
+/** Abschnitt eines Teams mit gleicher Besetzung, genau ein Mitglied leitet */
+export interface TeamPart { start: Date; end: Date; members: TeamMember[] }
 export interface Absence { id: string; resourceId: string; name: string; start: string; end: string }
 
 export interface Booking {

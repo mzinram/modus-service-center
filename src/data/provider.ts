@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamMember,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -87,10 +87,8 @@ export interface DataProvider {
   requirements(): Promise<Requirement[]>;
   /** Zuordnungen zu Teams und Pools, die den Zeitraum berühren */
   memberships(fromIso: string, toIso: string): Promise<Membership[]>;
-  /** Bildet ein Team für den Zeitraum oder ändert mit `current` ein bestehendes. Genau ein Mitglied leitet. */
-  saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam): Promise<void>;
-  /** Löst das Team auf; Buchungen bleiben bei den Personen */
-  dissolveTeam(team: DayTeam): Promise<void>;
+  /** Bildet ein Team oder ersetzt mit `current` dessen Besetzung. Ohne Abschnitte wird es aufgelöst. Buchungen bleiben bei den Personen. */
+  saveTeam(parts: TeamPart[], current?: DayTeam): Promise<void>;
   /** Bucht einen Bedarf und liefert die ID der (ersten) Buchung. Ein Team bekommt je Mitglied eine Buchung. `travel` ist die Fahrzeit in Minuten am Anfang der Buchung. */
   book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number): Promise<string>;
   /** Verschiebt bei einem Team die Buchungen aller Mitglieder */

@@ -2,10 +2,10 @@ import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
 import { minutesBetween } from '../format';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  DayTeam, Membership, TeamMember, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
+  DayTeam, Membership, TeamPart, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
-import { checkTeamMove, nextTeamName, articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
+import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const at = (day: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -243,17 +243,19 @@ export class DemoProvider implements DataProvider {
   private groups: Membership[] = [{ id: 'g0', teamId: 'c9', teamName: 'Servicefahrzeug 1', crew: false, person: { id: 't4', name: 'Servicefahrzeug 1' }, leader: false, start: at(-30, 0), end: at(300, 0) }];
   private crews: string[] = [];
   async memberships(f: string, t: string) { return copy(this.groups.filter((g) => g.start < t && g.end > f)); }
-  async saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam) {
-    const [f, t] = [start.toISOString(), end.toISOString()], others = this.groups.filter((g) => g.start < t && g.end > f && g.teamId !== current?.id);
+  async saveTeam(parts: TeamPart[], current?: DayTeam) {
+    const others = this.groups.filter((g) => !current?.members.some((m) => m.id === g.id));
+    const hits = (p: TeamPart) => others.filter((g) => g.start < p.end.toISOString() && g.end > p.start.toISOString());
     const nameOf = (id: string) => this.res.find((r) => r.id === id)?.name ?? '–';
-    const taken = members.find((m) => others.some((g) => g.person.id === m.id));
-    if (taken) throw new Error(`Die Ressource „${nameOf(taken.id)}“ ist zu der Zeit bereits einer Gruppe zugewiesen.`);
-    let name = current?.name ?? this.crews.find((c) => !others.some((g) => g.teamName === c));
-    if (!name) this.crews.push(name = nextTeamName(this.crews));
-    const teamName = name;
-    this.groups = [...this.groups.filter((g) => !current?.members.some((m) => m.id === g.id)), ...members.map((m) => ({ id: uid(), teamId: `team-${teamName}`, teamName, crew: true, person: { id: m.id, name: nameOf(m.id) }, leader: m.leader, start: f, end: t }))];
+    for (const p of parts) for (const m of p.members) if (hits(p).some((g) => g.person.id === m.id)) throw new Error(`Die Ressource „${nameOf(m.id)}“ ist zu der Zeit bereits einer Gruppe zugewiesen.`);
+    let teamName = current?.name;
+    if (!teamName && parts.length) {
+      const prefix = teamPrefix(parts[0]), own = this.crews.filter((c) => c.startsWith(prefix));
+      teamName = own.find((c) => !hits(parts[0]).some((g) => g.teamName === c));
+      if (!teamName) this.crews.push(teamName = nextTeamName(prefix, own));
+    }
+    this.groups = [...others, ...parts.flatMap((p) => p.members.map((m) => ({ id: uid(), teamId: `team-${teamName}`, teamName: teamName!, crew: true, person: { id: m.id, name: nameOf(m.id) }, leader: m.leader, start: p.start.toISOString(), end: p.end.toISOString() })))];
   }
-  async dissolveTeam(team: DayTeam) { this.groups = this.groups.filter((g) => !team.members.some((m) => m.id === g.id)); }
   async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
     const { account, accountId, city, address, lat, lon, ticketId } = r;
     this.reqs = this.reqs.filter((x) => x.id !== r.id);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAction, useApp, useLoad } from '../app-context';
-import { addDays, sameDay, startOfDay, suggest } from '../board/plan';
+import { addDays, spanText, startOfDay, suggest } from '../board/plan';
 import { PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime, toLocalInput } from '../format';
 import { WhoOptions } from '../board/WhoOptions';
@@ -33,8 +33,9 @@ export function BookingDialog({ req, booking, date, resources, teams = [], onClo
   }, req ? `suggest-${req.id}-${from.getTime()}` : '-');
   const item = (req ?? booking)!;
   const locked = !!booking && booking.phase !== PHASE.scheduled;
-  // Ein Tagesteam gibt es nur an seinem Tag
-  const wrongDay = !!start && teams.some((t) => t.id === resource) && !sameDay(new Date(start), date);
+  // Teams gibt es nur in ihrem Zeitraum
+  const team = teams.find((t) => t.id === resource);
+  const wrongDay = !!start && !!team && (new Date(start) < new Date(team.start) || new Date(start) >= new Date(team.end));
   const canceled = statuses.data?.find((s) => s.phase === PHASE.canceled);
   const setStatus = async (id: string, text: string) => { if (await run(() => data.setBookingStatus(booking!, id), text)) onStatus(); };
   const save = async () => { setSaving(true); const s = new Date(start); await onSave(resource, s, new Date(s.getTime() + minutes * 60000), travel); setSaving(false); };
@@ -58,7 +59,7 @@ export function BookingDialog({ req, booking, date, resources, teams = [], onClo
       </section>}
       {locked && <p className="hint">Der Einsatz hat schon begonnen oder ist abgeschlossen. Zeit und Ressource sind deshalb gesperrt.</p>}
       {!!booking?.mates?.length && <p className="hint">Teamtermin mit {booking.mates.map((m) => m.name).join(', ')}. Zeit, Status und Stornierung gelten für alle.</p>}
-      <Field label="Ressource *" hint={wrongDay ? `Das Team gilt nur am ${fmtDate(date)}. Wähle diesen Tag oder eine einzelne Ressource.` : undefined}>{(id) => <select id={id} disabled={locked || !!booking?.mates?.length} value={resource} onChange={(e) => { setResource(e.target.value); if (req && travel) { setMinutes(minutes - travel); setTravel(undefined); } }}><option value="">Bitte wählen</option><WhoOptions teams={teams} resources={resources} /></select>}</Field>
+      <Field label="Ressource *" hint={wrongDay ? `Das Team gilt nur ${spanText(new Date(team!.start), new Date(team!.end))}. Wähle einen Tag in diesem Zeitraum oder eine einzelne Ressource.` : undefined}>{(id) => <select id={id} disabled={locked || !!booking?.mates?.length} value={resource} onChange={(e) => { setResource(e.target.value); if (req && travel) { setMinutes(minutes - travel); setTravel(undefined); } }}><option value="">Bitte wählen</option><WhoOptions teams={teams} resources={resources} /></select>}</Field>
       <div className="row">
         <Field label="Beginn *">{(id) => <input id={id} type="datetime-local" disabled={locked} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
         <Field label="Dauer in Minuten *" hint={minutes > 0 ? `${fmtDuration(minutes)}${travel ? `, davon ${fmtDuration(travel)} Anfahrt` : ''}` : undefined}>{(id) => <input id={id} type="number" min={15} step={15} disabled={locked} value={minutes} onChange={(e) => setMinutes(+e.target.value)} />}</Field>

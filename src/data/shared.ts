@@ -1,5 +1,5 @@
-import { DAY_TEAM, PHASE } from '../config';
-import type { Booking } from '../types';
+import { PHASE, TEAM_NAMES } from '../config';
+import type { Booking, TeamPart } from '../types';
 
 export const RESOURCE_COLORS = ['#1d5b94', '#a51164', '#198754', '#b86a10', '#5e7198', '#0f7f8f'];
 
@@ -16,5 +16,7 @@ export function checkTeamMove(b: Booking, resourceId: string) {
   if (resourceId !== b.resourceId) throw new Error('Das ist ein Termin des Teams. Er lässt sich nur im Team verschieben. Storniere ihn, um den Auftrag anders zu vergeben.');
   if (b.mates.some((m) => m.phase !== PHASE.scheduled)) throw new Error('Ein Teammitglied hat den Einsatz schon begonnen. Die Zeit ist deshalb gesperrt.');
 }
-/** Nächste freie Nummer für ein Tagesteam */
-export const nextTeamName = (names: string[]) => `${DAY_TEAM} ${Math.max(0, ...names.map((x) => Number(/(\d+)$/.exec(x)?.[1] ?? 0))) + 1}`;
+/** Teams für einen Tag und für längere Zeiträume heißen verschieden */
+export const teamPrefix = (p: TeamPart) => (p.end.getTime() - p.start.getTime() > 26 * 3600_000 ? TEAM_NAMES.longer : TEAM_NAMES.day);
+/** Nächste freie Nummer für ein Team */
+export const nextTeamName = (prefix: string, names: string[]) => `${prefix} ${Math.max(0, ...names.map((x) => Number(/(\d+)$/.exec(x)?.[1] ?? 0))) + 1}`;

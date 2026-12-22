@@ -1,14 +1,14 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { CHECK, CREW, DAY_TEAM, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
+import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Article, ArticleDetail, DayTeam, Membership, TeamMember, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, DayTeam, Membership, TeamPart, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
-import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, RESOURCE_COLORS } from './shared';
+import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, RESOURCE_COLORS, teamPrefix } from './shared';
 import { toText } from './text';
 
 type Row = Record<string, unknown>;
@@ -123,6 +123,13 @@ const toArticle = (r: Row): Article => ({
   id: String(r.knowledgearticleid), title: s(r.title) ?? '(ohne Titel)', summary: s(r.description), published: r.statecode === 3, stateName: label(r, 'statuscode') ?? 'Entwurf', internal: r.isinternal === true, modifiedOn: String(r.modifiedon),
 });
 const TIME_COLS = ['msdyn_timeentryid', 'msdyn_start', 'msdyn_end', 'msdyn_duration', 'msdyn_externaldescription', '_modus_anfrageid_value', '_ownerid_value'];
+
+/** Zuordnungen bis 23:59 Uhr gelten in der App bis zum Tageswechsel */
+function groupEnd(value: string) {
+  const end = new Date(value);
+  if (end.getHours() === 23 && end.getMinutes() === 59) end.setHours(24, 0, 0, 0);
+  return end.toISOString();
+}
 
 export class DataverseProvider implements DataProvider {
   readonly demo = false;
@@ -574,8 +581,8 @@ export class DataverseProvider implements DataProvider {
   // ---------- Plantafel ----------
   async resources(): Promise<Resource[]> {
     const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype', 'msdyn_startlocation'], expand: ['UserId($select=address1_latitude,address1_longitude,address1_composite)', 'msdyn_OrganizationalUnit($select=msdyn_name,msdyn_latitude,msdyn_longitude)'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
-    // Tagesteams zeigt die Plantafel nur an Tagen, an denen sie besetzt sind
-    return rows.filter((r) => r.resourcetype !== CREW.type || !s(r.name)?.startsWith(DAY_TEAM)).map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
+    // Eigene Teams zeigt die Plantafel nur an Tagen, an denen sie besetzt sind
+    return rows.filter((r) => r.resourcetype !== CREW.type || !Object.values(TEAM_NAMES).some((x) => s(r.name)?.startsWith(x))).map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
   }
   private statuses?: Promise<BookingStatus[]>;
   bookingStatuses() {
@@ -636,52 +643,56 @@ export class DataverseProvider implements DataProvider {
       const team = lookup(r, 'parentresource'), person = lookup(r, 'childresource');
       // Auch deaktivierte Teams belegen ihre Mitglieder noch, angezeigt werden sie nicht
       const parent = r.ParentResource as Row | null;
-      return team && person ? [{ id: String(r.bookableresourcegroupid), teamId: team.id, teamName: team.name, crew: parent?.resourcetype === CREW.type && parent.statecode === 0, person, leader: r.msdyn_crewmembertype === CREW.leader, start: String(r.fromdate), end: String(r.todate) }] : [];
+      return team && person ? [{ id: String(r.bookableresourcegroupid), teamId: team.id, teamName: team.name, crew: parent?.resourcetype === CREW.type && parent.statecode === 0, person, leader: r.msdyn_crewmembertype === CREW.leader, start: String(r.fromdate), end: groupEnd(String(r.todate)) }] : [];
     });
   }
-  /** Ein Tagesteam, das im Zeitraum noch niemand nutzt. Sind alle belegt, entsteht ein neues. */
-  private async freeTeam(start: Date, end: Date, leaderId: string): Promise<Ref> {
+  /** Ein Team, das im Zeitraum noch niemand nutzt. Sind alle belegt, entsteht ein neues. */
+  private async freeTeam(part: TeamPart): Promise<Ref> {
+    const prefix = teamPrefix(part), leaderId = part.members.find((m) => m.leader)!.id;
     const [teams, used] = await Promise.all([
-      list('bookableresources', { select: ['bookableresourceid', 'name'], filter: `statecode eq 0 and resourcetype eq ${CREW.type} and startswith(name,'${DAY_TEAM}')`, orderBy: ['name asc'], top: 200 }),
-      this.memberships(start.toISOString(), end.toISOString()),
+      list('bookableresources', { select: ['bookableresourceid', 'name'], filter: `statecode eq 0 and resourcetype eq ${CREW.type} and startswith(name,'${prefix}')`, orderBy: ['name asc'], top: 200 }),
+      // Auch Zuordnungen, die genau zum Beginn enden, stehen einer anderen Leitung im Weg
+      this.memberships(new Date(part.start.getTime() - 60_000).toISOString(), part.end.toISOString()),
     ]);
     const free = teams.find((t) => !used.some((m) => m.teamId === t.bookableresourceid));
     if (free) return { id: String(free.bookableresourceid), name: String(free.name) };
     const { timezone } = await get('bookableresources', leaderId, { select: ['timezone'] });
-    const id = crypto.randomUUID(), name = nextTeamName(teams.map((t) => String(t.name)));
+    const id = crypto.randomUUID(), name = nextTeamName(prefix, teams.map((t) => String(t.name)));
     await create('bookableresources', { bookableresourceid: id, name, resourcetype: CREW.type, timezone, msdyn_crewstrategy: CREW.leaderStrategy, msdyn_displayonscheduleboard: true });
     return { id, name };
   }
-  async saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam) {
-    const leader = members.find((m) => m.leader)!.id;
-    const team = current ?? await this.freeTeam(start, end, leader);
-    const added: string[] = [];
+  async saveTeam(parts: TeamPart[], current?: DayTeam) {
+    if (!current && !parts.length) return;
+    const team = current ?? await this.freeTeam(parts[0]);
+    const undo: (() => Promise<unknown>)[] = [];
+    // Field Service lässt zwei Leitungen nicht am selben Zeitpunkt zu, auch nicht um Mitternacht. Gespeichert wird deshalb bis 23:59 Uhr.
+    const span = (from: Date, to: Date, leader: boolean): Row => ({ fromdate: from.toISOString(), todate: new Date(to.getTime() - 60_000).toISOString(), msdyn_crewmembertype: leader ? CREW.leader : CREW.member });
+    // Vorhandene Zuordnungen weiterverwenden: jede übernimmt den ersten Abschnitt ihrer Person
+    const kept = (current?.members ?? []).map((row) => ({ row, part: parts.find((p) => p.members.some((m) => m.id === row.person.id)) }));
+    const leads = (p: TeamPart | undefined, id: string) => !!p?.members.some((m) => m.id === id && m.leader);
+    const change = async (row: Membership, from: Date, to: Date, leader: boolean) => {
+      await update('bookableresourcegroups', row.id, span(from, to, leader));
+      undo.unshift(() => update('bookableresourcegroups', row.id, span(new Date(row.start), new Date(row.end), row.leader)));
+    };
     try {
-      for (const m of [...members].sort((a, b) => Number(b.leader) - Number(a.leader))) {
-        if (current?.members.some((x) => x.person.id === m.id)) continue;
+      // Zur selben Zeit gibt es nur eine Leitung: erst zurückstufen und kürzen, dann befördern und ergänzen
+      for (const { row, part } of kept) {
+        const from = part?.start ?? new Date(row.start), to = part?.end ?? new Date(row.end), leader = row.leader && leads(part, row.person.id);
+        if (leader !== row.leader || from.getTime() !== Date.parse(row.start) || to.getTime() !== Date.parse(row.end)) await change(row, from, to, leader);
+      }
+      for (const { row, part } of kept) if (part && !row.leader && leads(part, row.person.id)) await change(row, part.start, part.end, true);
+      for (const p of parts) for (const m of [...p.members].sort((a, b) => Number(b.leader) - Number(a.leader))) {
+        if (kept.some((k) => k.part === p && k.row.person.id === m.id)) continue;
         const id = crypto.randomUUID();
-        await create('bookableresourcegroups', {
-          bookableresourcegroupid: id, name: team.name, fromdate: start.toISOString(), todate: end.toISOString(), msdyn_crewmembertype: m.leader && !current ? CREW.leader : CREW.member,
-          'ParentResource@odata.bind': bind('bookableresources', team.id), 'ChildResource@odata.bind': bind('bookableresources', m.id),
-        });
-        added.push(id);
-        if (current && m.leader) { await this.passLead(current, undefined); await update('bookableresourcegroups', id, { msdyn_crewmembertype: CREW.leader }); }
+        await create('bookableresourcegroups', { bookableresourcegroupid: id, name: team.name, ...span(p.start, p.end, m.leader), 'ParentResource@odata.bind': bind('bookableresources', team.id), 'ChildResource@odata.bind': bind('bookableresources', m.id) });
+        undo.unshift(() => remove('bookableresourcegroups', id));
       }
     } catch (e) {
-      await Promise.allSettled(added.map((id) => remove('bookableresourcegroups', id)));
+      for (const back of undo) await back().catch(() => undefined);
       throw e;
     }
-    if (!current) return;
-    if (current.members.some((x) => x.person.id === leader)) await this.passLead(current, leader);
-    for (const x of current.members) if (!members.some((m) => m.id === x.person.id)) await remove('bookableresourcegroups', x.id);
+    for (const { row, part } of kept) if (!part) await remove('bookableresourcegroups', row.id);
   }
-  /** Field Service erlaubt nur eine Leitung, deshalb erst die bisherige zurückstufen */
-  private async passLead(team: DayTeam, leader?: string) {
-    for (const x of team.members) if (x.leader && x.person.id !== leader) await update('bookableresourcegroups', x.id, { msdyn_crewmembertype: CREW.member });
-    const next = team.members.find((x) => x.person.id === leader);
-    if (next && !next.leader) await update('bookableresourcegroups', next.id, { msdyn_crewmembertype: CREW.leader });
-  }
-  async dissolveTeam(team: DayTeam) { for (const m of team.members) await remove('bookableresourcegroups', m.id); }
 
   async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
     const status = (await this.bookingStatuses()).find((x) => x.phase === PHASE.scheduled);

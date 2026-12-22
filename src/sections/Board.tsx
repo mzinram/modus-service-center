@@ -7,7 +7,7 @@ import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime } from '../format';
 import { BatchDialog } from '../board/BatchDialog';
 import { TeamDialog } from '../board/TeamDialog';
-import { addDays, atHour, chain, crewText, dayTeams, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
+import { addDays, atHour, chain, crewText, dayTeams, spanText, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
 import { TourPlanner, type Draft } from '../board/TourPlanner';
 import { TourWeek } from '../board/TourWeek';
 import type { Absence, Booking, DayTeam, Requirement, Resource } from '../types';
@@ -53,7 +53,7 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const [draft, setDraft] = useState<Draft>({ ctx: '' });
   const [picked, setPicked] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
-  const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; preset: string[] }>();
+  const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; day?: Date; preset: string[] }>();
   const moved = useRef(false);
 
   const single = view === 'day' || view === 'map';
@@ -78,16 +78,23 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const shownReqs = reqs.data?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
     .sort((a, b) => Number(b.workOrder.id === focusWorkOrder) - Number(a.workOrder.id === focusWorkOrder) || SORTS[sort][1](a, b));
 
-  const teams = dayTeams(groups.data ?? [], date);
+  const teamsOn = (d: Date) => dayTeams(groups.data ?? [], d);
+  const teams = teamsOn(date);
   const batchReqs = picked.flatMap((id) => reqs.data?.find((r) => r.id === id) ?? []);
-  // In der Tagesansicht stehen Teams mit ihren Mitgliedern oben
-  const teamRows = view === 'day' && (!show || show === 'person') ? teams.filter((t) => `${t.name} ${crewText(t)}`.toLowerCase().includes(q.toLowerCase())) : [];
-  const inTeam = new Set(teamRows.flatMap((t) => [t.id, ...t.members.map((m) => m.person.id)]));
+  // Teams stehen oben, in der Tagesansicht mit ihren Mitgliedern. In der Woche kann die Besetzung je Tag wechseln.
+  const found = (t: DayTeam) => `${t.name} ${crewText(t)}`.toLowerCase().includes(q.toLowerCase());
+  const showTeams = !show || show === 'person';
+  const teamRows = view === 'day' && showTeams ? teams.filter(found) : [];
+  const weekTeams = view === 'week' && showTeams ? days.map(teamsOn) : [];
+  const weekRows = [...new Map(weekTeams.flat().filter(found).map((t) => [t.id, t])).keys()].map((id) => weekTeams.map((day) => day.find((t) => t.id === id)));
+  const inTeam = new Set([...teamRows.flatMap((t) => [t.id, ...t.members.map((m) => m.person.id)]), ...weekRows.map((w) => w.find(Boolean)!.id)]);
   const rows = shownRes.filter((r) => !inTeam.has(r.id));
-  const peopleOf = (id: string) => teams.find((t) => t.id === id)?.members.map((m) => m.person.id) ?? [id];
+  const peopleOf = (id: string, d = date) => teamsOn(d).find((t) => t.id === id)?.members.map((m) => m.person.id) ?? [id];
+  /** Gemeinsame Termine eines Teams, jeder nur einmal */
+  const jointOf = (people: string[]) => books.data?.filter((b) => b.mates?.length && people.includes(b.resourceId) && b.mates.every((m) => people.includes(m.resourceId)) && !b.mates.some((m) => people.indexOf(m.resourceId) < people.indexOf(b.resourceId))) ?? [];
 
   const plan = (who: string, start: Date, list = batchReqs) => {
-    const people = peopleOf(who);
+    const people = peopleOf(who, start);
     return chain(list, start, people, res.data?.find((r) => r.id === people[0])?.home, books.data ?? [], off.data ?? []);
   };
   /** Plant mehrere Aufträge nacheinander ein. */
@@ -95,7 +102,7 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
     const legs = plan(who, start, list), end = legs[legs.length - 1].end;
     if (end > atHour(start, view === 'day' ? hours[1] : BOARD.endHour)) { notify(`Die ${legs.length} Aufträge passen nicht mehr in den Tag, sie würden bis ${sameDay(end, start) ? '' : `${fmtDate(end)}, `}${fmtTime(end)} Uhr dauern.`, 'error'); return false; }
     let done = 0;
-    const team = teams.find((t) => t.id === who);
+    const team = teamsOn(start).find((t) => t.id === who);
     const ok = await run(async () => {
       try { for (const l of legs) { await data.book(l.req, team ?? who, l.start, l.end, l.travel); done++; } }
       catch (e) { if (done) refresh(); throw new Error(`${done} von ${legs.length} Aufträgen eingeplant. ${errorText(e)}`, { cause: e }); }
@@ -107,19 +114,22 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
   };
 
   const save = async (item: Item, cell: string, start: Date, end: Date, travel?: number) => {
-    const team = teams.find((t) => t.id === cell), mates = item.booking?.mates;
-    let people = peopleOf(cell), resourceId = cell;
+    const team = teamsOn(start).find((t) => t.id === cell), mates = item.booking?.mates;
+    let people = peopleOf(cell, start), resourceId = cell, apart = false;
     if (mates?.length) {
       const own = [item.booking!.resourceId, ...mates.map((m) => m.resourceId)];
+      const all = (t: DayTeam) => own.every((id) => t.members.some((m) => m.person.id === id));
+      if (team && !all(team)) { notify(`${team.name} ist am ${fmtDate(start)} anders besetzt. Der Termin gehört zu ${[item.booking!.resourceId, ...mates.map((m) => m.resourceId)].map((id) => res.data?.find((r) => r.id === id)?.name ?? '–').join(', ')}.`, 'error'); return false; }
+      apart = teamsOn(new Date(item.booking!.start)).some(all) && start < addDays(from, days.length) && !teamsOn(start).some(all);
       // Innerhalb des Teams ändert Ziehen nur die Zeit
-      if (own.includes(cell) || (team && own.every((id) => people.includes(id)))) resourceId = item.booking!.resourceId;
+      if (own.includes(cell) || team) resourceId = item.booking!.resourceId;
       people = own;
     } else if (team && item.booking) { notify('Der Termin gehört zu einer einzelnen Person. Storniere ihn und plane den Auftrag dann für das Team ein.', 'error'); return false; }
     const ownIds = [item.booking?.id, ...(mates?.map((m) => m.id) ?? [])];
     const away = off.data?.some((a) => people.includes(a.resourceId) && new Date(a.start) < end && new Date(a.end) > start);
     const clash = books.data?.some((b) => people.includes(b.resourceId) && !ownIds.includes(b.id) && new Date(b.start) < end && new Date(b.end) > start);
     if (await run(() => (item.req ? data.book(item.req, team ?? resourceId, start, end, travel) : data.moveBooking(item.booking, resourceId, start, end, travel)))) {
-      notify(`${item.req ? 'Eingeplant' : 'Verschoben'}: ${fmtDate(start)}, ${fmtTime(start)} bis ${fmtTime(end)} Uhr${clash ? '. Achtung, es gibt eine Überschneidung.' : away ? '. Achtung, die Ressource ist dann abwesend.' : ''}`);
+      notify(`${item.req ? 'Eingeplant' : 'Verschoben'}: ${fmtDate(start)}, ${fmtTime(start)} bis ${fmtTime(end)} Uhr${clash ? '. Achtung, es gibt eine Überschneidung.' : away ? '. Achtung, die Ressource ist dann abwesend.' : apart ? '. Achtung, die Personen sind an diesem Tag kein Team.' : ''}`);
       return true;
     }
     return false;
@@ -252,8 +262,8 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
 
         <section className={`grid-pane ${view}`} aria-label="Plantafel" style={{ '--wide': view === 'day' ? `${(hours[1] - hours[0]) * 55 * zoom}px` : '770px' } as CSSProperties}>
           <div className="grid-head">
-            <div className="res-cell"><input type="search" aria-label="Ressourcen filtern" placeholder={view === 'day' ? 'Suchen' : 'Ressource suchen'} value={q} onChange={(e) => setQ(e.target.value)} />
-              {view === 'day' && <button className="btn small" disabled={!res.data || !groups.data} aria-label="Team bilden" title={groups.error ?? 'Team für diesen Tag bilden'} onClick={() => setTeamEdit({ preset: [] })}><PeopleAddRegular />Team</button>}</div>
+            <div className="res-cell"><input type="search" aria-label="Ressourcen filtern" placeholder="Suchen" value={q} onChange={(e) => setQ(e.target.value)} />
+              <button className="btn small" disabled={!res.data || !groups.data} aria-label="Team bilden" title={groups.error ?? 'Team für einen Tag oder Zeitraum bilden'} onClick={() => setTeamEdit({ preset: [] })}><PeopleAddRegular />Team</button></div>
             {view === 'day'
               ? <div className="hours">{Array.from({ length: hours[1] - hours[0] }, (_, i) => hours[0] + i).map((h) => <span key={h}>{String(h).padStart(2, '0')}:00</span>)}</div>
               : days.map((d) => <button key={d.getTime()} className={`day-head${sameDay(d, new Date()) ? ' today' : ''}`} onClick={() => { setDate(d); setView('day'); }}>{d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}</button>)}
@@ -261,19 +271,19 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
           {(res.error || books.error) && <Failed text={(res.error ?? books.error)!} retry={() => { res.reload(); books.reload(); }} />}
           {res.loading && <Loading rows={8} />}
           {groups.error && <Failed text={`Teams konnten nicht geladen werden. ${groups.error}`} retry={groups.reload} />}
-          {res.data && !rows.length && !teamRows.length && <Empty title="Keine Ressource gefunden" />}
+          {res.data && !rows.length && !teamRows.length && !weekRows.length && <Empty title="Keine Ressource gefunden" />}
           {teamRows.map((t) => {
             const people = peopleOf(t.id), lead = res.data?.find((r) => r.id === people[0]);
-            const joint = books.data?.filter((b) => b.mates?.length && people.includes(b.resourceId) && b.mates.every((m) => people.includes(m.resourceId)) && !b.mates.some((m) => people.indexOf(m.resourceId) < people.indexOf(b.resourceId))) ?? [];
             return <div key={t.id} className="team-block" role="group" aria-label={t.name}>
-              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={hours} off={[]} bookings={joint} drag={drag} begin={begin} open={open} focus={focusWorkOrder}
+              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={hours} off={[]} bookings={jointOf(people)} drag={drag} begin={begin} open={open} focus={focusWorkOrder}
                 head={<div className="res-cell team" onDragOver={(e) => !t.fixed && e.preventDefault()} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (!t.fixed && res.data?.some((r) => r.id === id)) setTeamEdit({ team: t, preset: [id] }); }}>
-                  <PeopleTeamRegular /><span><strong>{t.name}</strong><small title={crewText(t)}>{crewText(t)}</small></span><button className="icon-btn small" onClick={() => setTeamEdit({ team: t, preset: [] })} aria-label={`${t.name} bearbeiten`} title="Team bearbeiten"><EditRegular /></button></div>} />
+                  <PeopleTeamRegular /><span><strong>{t.name}</strong><small title={crewText(t)}>{crewText(t)}</small>{!t.fixed && addDays(new Date(t.start), 1) < new Date(t.end) && <small title={spanText(new Date(t.start), new Date(t.end))}>bis {fmtDate(addDays(new Date(t.end), -1))}</small>}</span><button className="icon-btn small" onClick={() => setTeamEdit({ team: t, preset: [] })} aria-label={`${t.name} bearbeiten`} title="Team bearbeiten"><EditRegular /></button></div>} />
               {people.flatMap((id) => res.data?.find((r) => r.id === id) ?? []).map((r) => <DayRow key={r.id} r={r} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
             </div>; })}
+          {weekRows.map((w) => <TeamWeekRow key={w.find(Boolean)!.id} week={w} days={days} color={res.data?.find((r) => r.id === w.find(Boolean)!.members[0].person.id)?.color} bookingsOf={(t) => jointOf(t.members.map((m) => m.person.id))} onEdit={(team, day) => setTeamEdit({ team, day, preset: [] })} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
           {rows.map((r) => view === 'day'
             ? <DayRow key={r.id} r={r} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />
-            : <WeekRow key={r.id} r={r} days={days} teamOn={(d) => dayTeams(groups.data ?? [], d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
+            : <WeekRow key={r.id} r={r} days={days} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} teamOn={(d) => teamsOn(d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focusWorkOrder} />)}
         </section>
       </div>}
 
@@ -282,7 +292,7 @@ export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
         <span>{drag.target ? drag.batch ? `ab ${fmtTime(drag.target.start)} Uhr nacheinander` : `${fmtTime(drag.target.start)} bis ${fmtTime(drag.target.end)} Uhr` : 'Auf eine Ressource ziehen'}</span>
       </div>}
       {batch && batchReqs.length > 0 && <BatchDialog date={date} reqs={batchReqs} resources={res.data ?? []} teams={teams} plan={plan} onSave={(who, start) => saveBatch(batchReqs, who, start)} onClose={() => setBatch(false)} />}
-      {teamEdit && <TeamDialog date={date} people={res.data?.filter((r) => r.person) ?? []} memberships={groups.data ?? []} absences={off.data ?? []} team={teamEdit.team} preset={teamEdit.preset} onClose={() => setTeamEdit(undefined)} />}
+      {teamEdit && <TeamDialog date={teamEdit.day ?? date} period={view === 'week' ? 'week' : 'day'} people={res.data?.filter((r) => r.person) ?? []} team={teamEdit.team} preset={teamEdit.preset} onClose={() => setTeamEdit(undefined)} />}
       {edit && <BookingDialog key={edit.req?.id ?? edit.booking!.id} req={edit.req} booking={edit.booking} date={date} resources={res.data ?? []} teams={edit.req && teams} onClose={() => setEdit(undefined)}
         onSave={async (resourceId, s, e, travel) => { if (await save(edit, resourceId, s, e, travel)) setEdit(undefined); }} onStatus={() => { setEdit(undefined); }} />}
     </section>
@@ -347,10 +357,10 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
   );
 }
 
-function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn }: RowProps & { days: Date[]; teamOn: (d: Date) => string | undefined }) {
+function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn, onJoin }: RowProps & { days: Date[]; teamOn: (d: Date) => string | undefined; onJoin?: (id: string) => void }) {
   return (
     <div className="grid-row">
-      <ResCell r={r} bookings={bookings} days={days} />
+      <ResCell r={r} bookings={bookings} days={days} onJoin={onJoin} />
       {days.map((d) => {
         const next = addDays(d, 1);
         const over = drag?.target?.resourceId === r.id && sameDay(drag.target.start, d);
@@ -358,13 +368,38 @@ function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn }: R
           <div key={d.getTime()} className={`week-cell${over ? ' over' : ''}${d.getDay() % 6 === 0 ? ' weekend' : ''}`} data-cell={r.id} data-day={d.getTime()}>
             {teamOn(d) && <span className="team-chip"><PeopleTeamRegular />{teamOn(d)}</span>}
             {off.filter((a) => new Date(a.start) < next && new Date(a.end) > d).map((a) => <span key={a.id} className="absent">{a.name}</span>)}
-            {bookings.filter((b) => new Date(b.start) < next && new Date(b.end) > d).map((b) => (
-              <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && b.workOrder?.id === focus ? ' focus' : ''}`} style={{ borderLeftColor: r.color }}
-                title={`${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}`}
-                onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
-                <strong>{sameDay(new Date(b.start), d) ? fmtTime(b.start) : 'weiter'}</strong><span>{b.name}</span>
-              </button>
-            ))}
+            <WeekBookings day={d} color={r.color} bookings={bookings} drag={drag} begin={begin} open={open} focus={focus} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function WeekBookings({ day, color, bookings, drag, begin, open, focus }: Omit<RowProps, 'r' | 'off'> & { day: Date; color: string }) {
+  return bookings.filter((b) => new Date(b.start) < addDays(day, 1) && new Date(b.end) > day).map((b) => (
+    <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && b.workOrder?.id === focus ? ' focus' : ''}`} style={{ borderLeftColor: color }}
+      title={`${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
+      onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
+      <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><span>{b.name}</span>
+    </button>
+  ));
+}
+
+/** Ein Team in der Wochenansicht. An Tagen ohne Besetzung lässt sich nichts einplanen. */
+function TeamWeekRow({ week, days, color = '#5e7198', bookingsOf, onEdit, drag, ...rest }: Omit<RowProps, 'r' | 'off' | 'bookings'> & { week: (DayTeam | undefined)[]; days: Date[]; color?: string; bookingsOf: (t: DayTeam) => Booking[]; onEdit: (t: DayTeam, day: Date) => void }) {
+  const first = week.findIndex(Boolean), team = week[first]!;
+  return (
+    <div className="grid-row team-week" role="group" aria-label={team.name}>
+      <div className="res-cell team"><PeopleTeamRegular /><span><strong>{team.name}</strong><small>{week.filter(Boolean).length === 1 ? '1 Tag' : `${week.filter(Boolean).length} Tage`} besetzt</small></span>
+        <button className="icon-btn small" onClick={() => onEdit(team, days[first])} aria-label={`${team.name} bearbeiten`} title="Team bearbeiten"><EditRegular /></button></div>
+      {days.map((d, i) => {
+        const t = week[i];
+        if (!t) return <div key={d.getTime()} className="week-cell weekend" />;
+        return (
+          <div key={d.getTime()} className={`week-cell${drag?.target?.resourceId === t.id && sameDay(drag.target.start, d) ? ' over' : ''}`} data-cell={t.id} data-day={d.getTime()}>
+            <button className="team-chip" onClick={() => onEdit(t, d)} title={`${crewText(t)}\nBesetzung ansehen oder ändern`}>{crewText(t)}</button>
+            <WeekBookings day={d} color={color} bookings={bookingsOf(t)} drag={drag} {...rest} />
           </div>
         );
       })}

@@ -1,6 +1,6 @@
 import { BOARD, PHASE } from '../config';
-import type { Absence, Booking, DayTeam, Membership, Place, Requirement, Resource } from '../types';
-import { groupBy } from '../format';
+import type { Absence, Booking, DayTeam, Membership, Place, Requirement, Resource, TeamMember, TeamPart } from '../types';
+import { fmtDate, groupBy } from '../format';
 import { roadMinutes } from './geo';
 
 export const MIN = 60_000;
@@ -87,10 +87,28 @@ export function suggest(req: Requirement, resources: Resource[], bookings: Booki
 export function dayTeams(all: Membership[], day: Date): DayTeam[] {
   const from = startOfDay(day).getTime(), to = addDays(startOfDay(day), 1).getTime();
   const today = all.filter((m) => m.crew && Date.parse(m.start) < to && Date.parse(m.end) > from);
-  return [...groupBy(today, (m) => m.teamId)].filter(([, m]) => new Set(m.map((x) => x.person.id)).size > 1).map(([id, m]) => ({
-    id, name: m[0].teamName, members: m.sort((a, b) => Number(b.leader) - Number(a.leader) || a.person.name.localeCompare(b.person.name, 'de')),
-    fixed: m.some((x) => Date.parse(x.start) !== from || Date.parse(x.end) !== to),
-  })).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  return [...groupBy(today, (m) => m.teamId)].filter(([, m]) => new Set(m.map((x) => x.person.id)).size > 1).map(([id, m]) => {
+    const start = Math.max(...m.map((x) => Date.parse(x.start))), end = Math.min(...m.map((x) => Date.parse(x.end)));
+    return {
+      id, name: m[0].teamName, members: m.sort((a, b) => Number(b.leader) - Number(a.leader) || a.person.name.localeCompare(b.person.name, 'de')),
+      start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+      fixed: m.some((x) => Date.parse(x.start) !== start || Date.parse(x.end) !== end) || [start, end].some((t) => startOfDay(new Date(t)).getTime() !== t),
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+}
+/** Zeitraum als Text, `end` ist der erste Tag danach */
+export function spanText(from: Date, end: Date) {
+  const last = addDays(end, -1), text = (d: Date) => `${d.toLocaleDateString('de-DE', { weekday: 'short' })} ${fmtDate(d)}`;
+  return last <= from ? text(from) : `${text(from)} bis ${text(last)}`;
+}
+/** Ab wann eine Änderung am Team gilt: ganzer Zeitraum, nur ein Tag oder ab einem Tag */
+export type Scope = 'all' | 'day' | 'from';
+/** Neue Abschnitte eines Teams. Außerhalb der Änderung bleibt die bisherige Besetzung; ohne Mitglieder entfällt der geänderte Teil. */
+export function teamParts(team: DayTeam, scope: Scope, day: Date, span: { start: Date; end: Date }, members: TeamMember[]): TeamPart[] {
+  if (scope === 'all') return members.length ? [{ ...span, members }] : [];
+  const start = new Date(team.start), end = new Date(team.end), from = startOfDay(day), to = scope === 'day' ? addDays(from, 1) : end;
+  const old = team.members.map((m) => ({ id: m.person.id, leader: m.leader }));
+  return [{ start, end: from, members: old }, { start: from, end: to, members }, { start: to, end, members: old }].filter((p) => p.members.length && p.start < p.end);
 }
 
 export interface Leg { req: Requirement; start: Date; end: Date; travel?: number }
