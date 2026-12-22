@@ -54,27 +54,30 @@ export function Checklist({ ticketId, stage, list, editable, hidden, onSaved }: 
     save(async (l) => { const next = l.items.filter((x) => x.no !== item.no); await data.removeCheckItem(l.id, l.items.find((x) => x.no === item.no)!, next); return next; });
   };
 
+  const row = (x: CheckItem) => (
+    <li key={x.no} className={x.done ? 'done' : ''}>
+      <label><input type="checkbox" checked={x.done} disabled={!editable} onChange={(e) => change(x, { done: e.target.checked })} /><span>{x.name}</span></label>
+      {editable && <span className="check-tools">
+        <button className="icon-btn small" aria-label={`Kommentar zu ${x.name}`} aria-expanded={noteOf === x.id} title="Kommentar" onClick={() => setNoteOf(noteOf === x.id ? undefined : x.id)}><CommentRegular /></button>
+        {!x.required && <button className="icon-btn small" aria-label={`${x.name} entfernen`} title="Entfernen" onClick={() => remove(x)}><DeleteRegular /></button>}
+      </span>}
+      {noteOf === x.id
+        ? <input className="check-note" autoFocus aria-label="Kommentar" maxLength={2000} defaultValue={x.comment ?? ''} placeholder="Kommentar, Eingabe speichert"
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onBlur={(e) => { const comment = e.target.value.trim() || undefined; setNoteOf(undefined); if (comment !== x.comment) change(x, { comment }); }} />
+        : x.comment && <p className="check-comment">{x.comment}</p>}
+    </li>
+  );
   const done = items.filter((x) => x.done).length;
+  const must = items.filter((x) => x.required), can = items.filter((x) => !x.required);
   return (
     <section className="checklist" hidden={hidden} aria-label={`Checkliste ${stage.name}`}>
-      <h2>Checkliste<span className="count">{done} von {items.length}</span></h2>
-      <div className="meter" role="progressbar" aria-label="Erledigt" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done}><i style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} /></div>
+      <h2>Checkliste {stage.name}<span className="count">{done} von {items.length}</span></h2>
       {!items.length && <p className="muted">Für diese Phase gibt es noch keine Punkte.</p>}
-      <ul>{items.map((x) => (
-        <li key={x.no} className={x.done ? 'done' : ''}>
-          <label><input type="checkbox" checked={x.done} disabled={!editable} onChange={(e) => change(x, { done: e.target.checked })} /><span>{x.name}{x.required && <small className="must">Pflicht</small>}</span></label>
-          {editable && <span className="check-tools">
-            <button className="icon-btn small" aria-label={`Kommentar zu ${x.name}`} aria-expanded={noteOf === x.id} title="Kommentar" onClick={() => setNoteOf(noteOf === x.id ? undefined : x.id)}><CommentRegular /></button>
-            {!x.required && <button className="icon-btn small" aria-label={`${x.name} entfernen`} title="Entfernen" onClick={() => remove(x)}><DeleteRegular /></button>}
-          </span>}
-          {noteOf === x.id
-            ? <input className="check-note" autoFocus aria-label="Kommentar" maxLength={2000} defaultValue={x.comment ?? ''} placeholder="Kommentar, Eingabe speichert"
-              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onBlur={(e) => { const comment = e.target.value.trim() || undefined; setNoteOf(undefined); if (comment !== x.comment) change(x, { comment }); }} />
-            : x.comment && <p className="check-comment">{x.comment}</p>}
-        </li>))}</ul>
+      {must.length > 0 && <><h3>Pflicht</h3><ul>{must.map(row)}</ul></>}
+      {can.length > 0 && <><h3>Optional</h3><ul>{can.map(row)}</ul></>}
       {editable && <form className="check-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <input aria-label="Neuer Punkt" placeholder="Eigenen Punkt ergänzen" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
-        <button className="btn small" disabled={!text.trim()}><AddRegular />Ergänzen</button>
+        {text.trim() && <button className="btn"><AddRegular />Ergänzen</button>}
       </form>}
     </section>
   );

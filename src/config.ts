@@ -68,7 +68,7 @@ export const PHASES: Record<string, PhaseConfig> = {
     checks: [['Kunde und Ansprechpartner geprüft', true], ['Problem verständlich beschrieben', true], ['Priorität festgelegt', true], ['Betroffene Kundenanlage angeheftet', false], ['Auf doppelte Tickets geprüft', false]],
   },
   Recherchieren: {
-    fields: ['status', 'incidentType', 'workOrderType', 'serialNumber', 'wishFrom', 'wishTo'], action: 'order',
+    fields: ['status', 'incidentType', 'workOrderType', 'wishFrom', 'wishTo'], action: 'order',
     checks: [['Ursache eingegrenzt', true], ['Entschieden, ob ein Einsatz vor Ort nötig ist', true], ['Kunde über den Stand informiert', true], ['Historie der Anlage angesehen', false], ['Garantie oder Vertrag geprüft', false], ['Lösung aus der Ferne versucht', false]],
   },
   Abschließen: {

@@ -44,5 +44,5 @@ export function TicketFields({ t, patch, onChange, only, disabled }: { t: Ticket
     wishFrom: () => <Field label="Wunschzeit von">{(id) => <input id={id} type="datetime-local" value={toLocalInput(v.wishFrom)} onChange={(e) => set({ wishFrom: fromLocalInput(e.target.value) })} />}</Field>,
     wishTo: () => <Field label="Wunschzeit bis">{(id) => <input id={id} type="datetime-local" value={toLocalInput(v.wishTo)} onChange={(e) => set({ wishTo: fromLocalInput(e.target.value) })} />}</Field>,
   };
-  return <fieldset className="field-grid" disabled={disabled}>{only.map((f) => <div key={f} className={WIDE.includes(f) ? 'wide' : undefined}>{fields[f]()}</div>)}</fieldset>;
+  return <fieldset className="field-grid" disabled={disabled}>{only.map((f) => <div key={f} className={WIDE.includes(f) ? 'wide' : f === 'wishFrom' ? 'row-start' : undefined}>{fields[f]()}</div>)}</fieldset>;
 }
