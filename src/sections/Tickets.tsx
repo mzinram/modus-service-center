@@ -10,14 +10,14 @@ const SCOPES: { id: TicketScope; label: string }[] = [
   { id: 'mine', label: 'Bei mir' }, { id: 'active', label: 'Alle offenen' }, { id: 'teams', label: 'Meine Teams' }, { id: 'closed', label: 'Abgeschlossen' },
 ];
 const COLS: Column<Ticket>[] = [
-  { label: 'Ticket', w: 23, cell: (t) => t.title },
-  { label: 'Nummer', w: 12, cell: (t) => t.number },
-  { label: 'Kunde', w: 16, cell: (t) => t.customer?.name ?? '–' },
+  { label: 'Ticket', w: 21, cell: (t) => t.title },
+  { label: 'Nummer', w: 11, cell: (t) => t.number },
+  { label: 'Kunde', w: 15, cell: (t) => t.customer?.name ?? '–' },
   { label: 'Priorität', w: 9, cell: (t) => (t.escalated ? <span className="escalated"><WarningRegular />Eskaliert</span> : <Priority value={t.priority} />) },
   { label: 'Status', w: 12, cell: (t) => <StatusTag t={t} /> },
-  { label: 'Fälligkeit', w: 11, cell: (t) => <DueTag t={t} /> },
+  { label: 'Fälligkeit', w: 12, cell: (t) => <DueTag t={t} /> },
   { label: 'Besitzer', w: 10, cell: (t) => t.owner?.name ?? '–' },
-  { label: 'Erstellt', w: 7, cell: (t) => fmtRelative(t.createdOn) },
+  { label: 'Erstellt', w: 10, cell: (t) => fmtRelative(t.createdOn) },
 ];
 type Sort = 'new' | 'prio' | 'due';
 

@@ -14,13 +14,13 @@ const LANES: { title: string; empty: string; match: (w: WorkOrder) => boolean }[
 
 const COLS: Column<WorkOrder>[] = [
   { label: 'Auftrag', w: 8, cell: (w) => w.number },
-  { label: 'Firma', w: 18, cell: (w) => w.account?.name ?? '–' },
+  { label: 'Firma', w: 17, cell: (w) => w.account?.name ?? '–' },
   { label: 'Kurzbeschreibung', w: 20, cell: (w) => w.summary ?? '–' },
   { label: 'Art', w: 9, cell: (w) => w.type ?? '–' },
   { label: 'Status', w: 11, cell: (w) => <span className={`tag ${w.systemStatus === WO.unscheduled ? 'tag-amber' : 'tag-blue'}`}>{w.statusName}</span> },
   { label: 'Kundenanlage', w: 14, cell: (w) => w.asset?.name ?? '–' },
   { label: 'Ticket', w: 11, cell: (w) => w.ticket?.name ?? '–' },
-  { label: 'Erstellt', w: 9, cell: (w) => fmtRelative(w.createdOn) },
+  { label: 'Erstellt', w: 10, cell: (w) => fmtRelative(w.createdOn) },
 ];
 
 export function Orders() {
