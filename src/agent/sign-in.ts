@@ -4,12 +4,12 @@ import { SignInNeeded } from './types';
 
 const SCOPES = ['https://api.powerplatform.com/CopilotStudio.Copilots.Invoke'];
 
-export interface SignIn { token(): Promise<string>; run(): Promise<void> }
+export interface SignIn { token(): Promise<string>; run(): Promise<void>; /** Die nächste Anmeldung fragt die Zustimmung neu ab */ askConsent(): void }
 
 const TEXT: Record<string, string> = {
   popup_window_error: 'Der Browser hat das Anmeldefenster blockiert. Erlaube Pop-ups für diese Seite und versuche es noch einmal.',
   empty_window_error: 'Der Browser hat das Anmeldefenster blockiert. Erlaube Pop-ups für diese Seite und versuche es noch einmal.',
-  user_cancelled: 'Die Anmeldung wurde abgebrochen.',
+  user_cancelled: `Die Anmeldung wurde abgebrochen. Hat Microsoft eine falsche Umleitungs-URI gemeldet, fehlt diese Adresse in der App-Registrierung (Plattform „Single-Page-Anwendung“): ${redirectUri()}`,
   access_denied: 'Die Anmeldung wurde abgelehnt. Möglicherweise fehlt die Zustimmung eines Administrators.',
   timed_out: 'Die Anmeldung hat zu lange gedauert. Bitte versuche es noch einmal.',
   post_request_failed: 'Microsoft Entra ist nicht erreichbar. In den Sicherheitseinstellungen der Umgebung muss https://login.microsoftonline.com unter connect-src stehen.',
@@ -17,22 +17,22 @@ const TEXT: Record<string, string> = {
 };
 
 /**
- * Meldet den Benutzer für den Agenten an. Die App läuft eingebettet in Power Apps. Der Browser trennt dort den Speicher
- * vom Anmeldefenster, deshalb geht die Anmeldung über die Zwischenseite agent-signin.html.
+ * Meldet den Benutzer für den Agenten an, auf demselben Weg wie die Besuchsbericht-App. Die App läuft eingebettet in
+ * Power Apps, der Browser trennt dort den Speicher vom Anmeldefenster. Deshalb liest MSAL die Antwort direkt aus dem Fenster.
  */
 export async function createSignIn(config: { clientId: string; tenantId: string }): Promise<SignIn> {
   const msal = new PublicClientApplication({
     auth: {
-      clientId: config.clientId, authority: `https://login.microsoftonline.com/${config.tenantId}`, redirectUri: redirectUri(),
-      popupRelayUri: new URL('agent-signin.html', document.baseURI).href, popupRelayProtocolVersion: 2,
-    },
+      clientId: config.clientId, authority: `https://login.microsoftonline.com/${config.tenantId}`, redirectUri: redirectUri() },
     cache: { cacheLocation: 'localStorage' },
+    system: { enableLegacyPolling: true },
   });
+  let consent = false;
   await msal.initialize();
   return {
     async token() {
       const account = msal.getActiveAccount() ?? msal.getAllAccounts()[0];
-      if (!account) throw new SignInNeeded();
+      if (!account || consent) throw new SignInNeeded();
       try {
         // Kein verstecktes Fenster: Die Sicherheitsregeln von Power Apps lassen es nicht zu
         return (await msal.acquireTokenSilent({ scopes: SCOPES, account, cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken })).accessToken;
@@ -42,8 +42,13 @@ export async function createSignIn(config: { clientId: string; tenantId: string 
       }
     },
     async run() {
-      try { msal.setActiveAccount((await msal.acquireTokenPopup({ scopes: SCOPES, overrideInteractionInProgress: true })).account); } catch (e) { throw readable(e); }
+      try {
+        if (consent) await msal.clearCache();
+        msal.setActiveAccount((await msal.acquireTokenPopup({ scopes: SCOPES, overrideInteractionInProgress: true, prompt: consent ? 'consent' : undefined })).account);
+        consent = false;
+      } catch (e) { throw readable(e); }
     },
+    askConsent() { consent = true; },
   };
 }
 

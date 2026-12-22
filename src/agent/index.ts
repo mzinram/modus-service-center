@@ -9,8 +9,11 @@ export async function loadAgent(demo: boolean): Promise<Agent | null> {
   return copilotStudioAgent(AGENT, await createSignIn(AGENT));
 }
 
-/** Adresse, die in der App-Registrierung als Umleitungs-URI stehen muss */
-export const redirectUri = () => new URL('agent-redirect.html', document.baseURI).href;
+/**
+ * Adresse, die in der App-Registrierung als Umleitungs-URI stehen muss. Nur der Ursprung wie in der Besuchsbericht-App:
+ * Entra erlaubt höchstens 256 Zeichen, der Pfad der App ist länger. Der Ursprung gilt für alle Code Apps der Umgebung.
+ */
+export const redirectUri = () => `${location.origin}/`;
 
 /** Kontext als Text für den Agenten. Verlauf und E-Mails stammen von außen, deshalb der Hinweis. */
 export const contextText = (c: AgentContext) =>

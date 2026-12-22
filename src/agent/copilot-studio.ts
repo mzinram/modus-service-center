@@ -2,6 +2,7 @@ import { Activity } from '@microsoft/agents-activity';
 import { ConnectionSettings, CopilotStudioClient } from '@microsoft/agents-copilotstudio-client';
 import { contextText } from './index';
 import type { SignIn } from './sign-in';
+import { listen } from './raw-stream';
 import { SignInNeeded, type Agent } from './types';
 
 interface Config { name: string; environmentId: string; schemaName: string; tenantId: string; clientId: string }
@@ -32,10 +33,14 @@ export function copilotStudioAgent(config: Config, signIn: SignIn): Agent {
           // Nach einem Abbruch oder Fehler ist unklar, wo das Gespräch steht. Die nächste Frage beginnt neu und bekommt den Kontext wieder mit.
           const forget = () => { id = ''; known = ''; };
           signal.addEventListener('abort', forget, { once: true });
+          const raw = listen();
           try {
             const client = await connect();
-            const talk = id || (await client.startConversationWithResponse({ emitStartConversationEvent: false, locale: 'de-DE' })).conversationId;
+            // Die Gesprächs-ID steht im Browser nur in den Aktivitäten, den Header gibt der Dienst nicht frei. Deshalb mit Startereignis.
+            const talk = id || (await client.startConversationWithResponse({ emitStartConversationEvent: true, locale: 'de-DE' })).conversationId?.trim() || (await raw.activities()).find((a) => a.conversation?.id)?.conversation?.id;
             signal.throwIfAborted();
+            if (!talk) throw new Error('Der Agent hat das Gespräch nicht begonnen. Bitte versuche es noch einmal.');
+            raw.clear();
             id = talk;
             // Der Kontext geht nur mit, wenn sich seit der letzten Frage etwas am Ticket geändert hat
             const text = about === known ? question : `${question}\n\n${about}`;
@@ -48,12 +53,15 @@ export function copilotStudioAgent(config: Config, signIn: SignIn): Agent {
               suggestions = (a.suggestedActions?.actions ?? []).map((x) => x.title).filter(Boolean);
             }
             signal.throwIfAborted();
+            // Aktivitäten, die das SDK nicht prüfen kann, verwirft es ohne Meldung
+            if (!parts.length) parts.push(...(await raw.activities()).filter((a) => a.type === 'message' && a.text?.trim()).map((a) => a.text!.trim()));
             known = about;
           } catch (e) {
             if (signal.aborted) throw e;
             forget();
+            if (/InsufficientDelegatedPermissions/.test(await raw.failure())) { signIn.askConsent(); throw new SignInNeeded(); }
             throw readable(e);
-          }
+          } finally { raw.stop(); }
           if (parts.length) return { text: parts.join('\n\n'), suggestions };
           throw new Error(hidden ? 'Der Agent hat mit einer Karte geantwortet, die hier nicht angezeigt werden kann.' : 'Der Agent hat keine Antwort geschickt.');
         },

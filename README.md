@@ -62,10 +62,10 @@ npx pa app push
 - **KI-Agent:** `src/agent`. Die Oberfläche kennt nur die Schnittstelle in `types.ts`. `ticket-context.ts` stellt bei jeder Frage den aktuellen Stand des Tickets zusammen. Beispielantworten gibt es nur lokal.
   - `copilot-studio.ts` spricht über das Microsoft 365 Agents SDK mit dem Agenten. Den Connector „Microsoft Copilot Studio“ benutzt die App nicht, weil er Agenten mit der Microsoft-Copilot-Laufzeit laut Microsoft nicht unterstützt.
   - Die Kennungen stehen in `src/config.ts` unter `AGENT`. Ohne `clientId` bleibt der Agent abgeschaltet, und das Fenster im Ticket nennt die Umleitungs-URI.
-  - App-Registrierung in Microsoft Entra: ein Mandant, Plattform „Single-Page-Anwendung“ mit dieser Umleitungs-URI, delegierte Berechtigung `CopilotStudio.Copilots.Invoke` der Power Platform API. Kein Geheimnis nötig.
+  - App-Registrierung in Microsoft Entra: ein Mandant, Plattform „Single-Page-Anwendung“ mit der Umleitungs-URI `https://66b5f2afc71fe8dfa92c7efc82da8e.46.environment.api.powerplatformusercontent.com/` (nur der Ursprung, gleich für alle Code Apps der Umgebung), delegierte Berechtigung `CopilotStudio.Copilots.Invoke` der Power Platform API. Kein Geheimnis nötig.
   - In der Content Security Policy der Umgebung müssen unter `connect-src` stehen: `https://login.microsoftonline.com` und `https://66b5f2afc71fe8dfa92c7efc82da8e.46.environment.api.powerplatform.com`.
   - Der Agent muss veröffentlicht und für die Benutzer freigegeben sein. Jede Frage verbraucht Copilot Credits.
-  - Die Anmeldung läuft über `agent-signin.html` und `agent-redirect.html`, weil der Browser den Speicher der eingebetteten App vom Anmeldefenster trennt.
+  - Die Anmeldung läuft wie in der Besuchsbericht-App in einem Fenster, dessen Adresse MSAL ausliest (`enableLegacyPolling`), weil der Browser den Speicher der eingebetteten App vom Anmeldefenster trennt.
 - **Stempelzeiten** sind Zeiteinträge (`msdyn_timeentry`). Das Nachschlagefeld `modus_AnfrageId` (Lösung „Besuchsbericht“) verbindet sie mit dem Ticket. Ohne Ende läuft die Zeit noch; je Benutzer läuft höchstens eine. Benutzer brauchen Rechte auf die Tabelle.
 - **Umsatzsteuercode:** Field Service lehnt steuerpflichtige Arbeitsaufträge ohne Code ab. Die App nimmt den Code der Firma, sonst den einzigen aktiven Code der Umgebung.
 - **Anlage am Ticket** ist das Feld für die primäre Kundenanlage. Weitere über die N:N-Beziehung verknüpfte Anlagen werden nur angezeigt.

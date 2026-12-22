@@ -107,5 +107,5 @@ export const AGENT = {
   environmentId: '66b5f2af-c71f-e8df-a92c-7efc82da8e46',
   schemaName: 'cr8cf_modusserviceagent_jkhw3N',
   tenantId: 'a5de6c8e-a0cc-437c-84c8-df39d877a94b',
-  clientId: '',
+  clientId: 'f3d2184e-518c-4013-a728-0d2bf2e31b94',
 };
