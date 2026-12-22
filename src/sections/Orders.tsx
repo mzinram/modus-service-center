@@ -3,6 +3,7 @@ import { CalendarLtrRegular, SearchRegular, TicketDiagonalRegular } from '@fluen
 import { useApp, useLoad, useView } from '../app-context';
 import { WO } from '../config';
 import { fmtDateTime, fmtRelative } from '../format';
+import { AssetTile } from '../components/AssetTile';
 import type { WorkOrder } from '../types';
 import { Dialog, Empty, Failed, Loading, MoreButton, Table, ViewToggle, type Column } from '../ui';
 
@@ -78,11 +79,11 @@ function OrderDialog({ w, onClose }: { w: WorkOrder; onClose: () => void }) {
       <button className="btn primary" onClick={() => { onClose(); go({ to: 'board', workOrderId: w.id }); }}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel zeigen'}</button>
     </>}>
       {w.summary && <p className="body-text">{w.summary}</p>}
+      <AssetTile inDialog value={w.asset} customer={w.account} />
       <dl className="facts">
         <dt>Status</dt><dd>{w.statusName}</dd>
         <dt>Art</dt><dd>{w.type ?? '–'}</dd>
         <dt>Firma</dt><dd>{w.account?.name ?? '–'}</dd>
-        <dt>Kundenanlage</dt><dd>{w.asset?.name ?? '–'}</dd>
         <dt>Ticket</dt><dd>{w.ticket?.name ?? 'Ohne Ticket erstellt'}</dd>
         {(w.windowStart || w.windowEnd) && <><dt>Wunschzeit</dt><dd>{fmtDateTime(w.windowStart)} bis {fmtDateTime(w.windowEnd)}</dd></>}
         <dt>Erstellt</dt><dd>{fmtRelative(w.createdOn)}</dd>

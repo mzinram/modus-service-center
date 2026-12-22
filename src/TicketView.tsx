@@ -6,10 +6,11 @@ import {
 import { useAction, useApp, useLoad } from './app-context';
 import { ACTIVE_STATUS, CASE_TYPE, ORIGIN, WO } from './config';
 import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
-import type { ActivityKind, Ticket, TicketPatch, TimelineItem } from './types';
+import type { ActivityKind, Asset, Ticket, TicketPatch, TimelineItem } from './types';
 import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
 import { AssignDialog, ResolveDialog } from './components/TicketDialogs';
 import { AssetCard } from './components/AssetCard';
+import { AssetTile } from './components/AssetTile';
 import { LinkOrderDialog } from './components/LinkOrderDialog';
 import { Phases } from './components/Phases';
 import { changed, invalid, type FieldName } from './components/ticket-patch';
@@ -30,6 +31,7 @@ export function TicketView({ id }: { id: string }) {
   const t = r.data;
   const active = t?.state === 0;
   const close = () => setDialog(undefined);
+  const setAsset = async (a: Asset | null) => { if (await run(() => data.updateTicket(id, { asset: a && { id: a.id, name: a.name } }), a ? 'Anlage angeheftet' : 'Anlage entfernt')) r.reload(); };
   const openTasks = lines.data?.filter((x) => x.state === 'offen').length ?? 0;
   const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['facts', 'Anlage und Daten']];
   // Verdeckte Reiter bleiben eingehängt, damit Eingaben beim Wechsel nicht verloren gehen
@@ -58,7 +60,7 @@ export function TicketView({ id }: { id: string }) {
       {r.loading && <Loading rows={8} />}
       {t && <>
         <div {...panel('work', 'Bearbeitung')}>
-          <Phases t={t} orders={wos.data} openTasks={openTasks} onChanged={r.reload} onCreateOrder={() => setDialog('workorder')} onShowAsset={() => setTab('facts')} />
+          <Phases t={t} orders={wos.data} openTasks={openTasks} onChanged={r.reload} onCreateOrder={() => setDialog('workorder')} onAsset={setAsset} />
         </div>
         <div {...panel('log', 'Verlauf')}>
           {active && <section><h2>Neuer Eintrag</h2><Composer ticketId={id} onSaved={lines.reload} /></section>}
@@ -83,7 +85,7 @@ export function TicketView({ id }: { id: string }) {
             </li>))}</ul>
         </div>
         <div {...panel('facts', 'Anlage und Daten')}>
-          <AssetCard ticket={t} editable={active} onChanged={r.reload} />
+          <AssetCard ticket={t} busy={busy} onChange={active ? setAsset : undefined} />
           <Facts t={t} onEdit={active ? () => setDialog('edit') : undefined} />
         </div>
       </>}
@@ -161,6 +163,7 @@ function Details({ t, onClose, onSaved }: { t: Ticket; onClose: () => void; onSa
       <button className="btn" onClick={onClose}>Abbrechen</button>
       <button className="btn primary" disabled={busy || !Object.keys(p).length || !!problem} onClick={async () => { if (await run(() => data.updateTicket(t.id, p), 'Änderungen gespeichert')) onSaved(); }}>Speichern</button>
     </>}>
+      <AssetTile inDialog value={draft.asset === undefined ? t.asset : draft.asset} customer={draft.customer ?? t.customer} onChange={(a) => setDraft({ ...draft, asset: a && { id: a.id, name: a.name } })} />
       <TicketFields t={t} patch={draft} onChange={setDraft} only={ALL} />
       {problem && <p className="error-text">{problem}</p>}
     </Dialog>

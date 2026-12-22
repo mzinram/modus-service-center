@@ -2,16 +2,17 @@ import { useState, type ReactNode } from 'react';
 import { CheckmarkRegular, SaveRegular, WrenchRegular } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from '../app-context';
 import { CASE_TYPE, PHASES, WO } from '../config';
-import type { Checklist as List, Ticket, TicketPatch, WorkOrder } from '../types';
+import type { Asset, Checklist as List, Ticket, TicketPatch, WorkOrder } from '../types';
 import { Dialog, Failed, Loading } from '../ui';
+import { AssetTile } from './AssetTile';
 import { Checklist } from './Checklist';
 import { changed, invalid, type FieldName } from './ticket-patch';
 import { TicketFields } from './TicketFields';
 
-interface Props { t: Ticket; orders?: WorkOrder[]; openTasks: number; onChanged: () => void; onCreateOrder: () => void; onShowAsset: () => void }
+interface Props { t: Ticket; orders?: WorkOrder[]; openTasks: number; onChanged: () => void; onCreateOrder: () => void; onAsset: (a: Asset | null) => void }
 
 /** Arbeitsfläche des Tickets: Phasen, Checkliste der gewählten Phase, daneben das Identifizierte und die Felder */
-export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onShowAsset }: Props) {
+export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onAsset }: Props) {
   const { data } = useApp();
   const { busy, run } = useAction();
   const active = t.state === 0;
@@ -28,6 +29,7 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onShowA
   const fields = (only: FieldName[], extra?: ReactNode) => (
     <section className="phase-fields" aria-label="Angaben">
       <h2>Angaben</h2>
+      <AssetTile value={t.asset} customer={t.customer} busy={busy} onChange={active ? onAsset : undefined} />
       <TicketFields t={t} patch={draft} onChange={setDraft} only={only} disabled={!active || busy} />
       {extra}
       {dirty && <div className="save-bar" role="status">
@@ -85,13 +87,12 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onShowA
         </div>
         <div className="phase-side">
           {fields(conf.fields, <>
-            {stage.id === ident?.id && <p className="asset-line"><span><small>Kundenanlage</small>{t.asset?.name ?? 'Noch keine angeheftet'}</span><button className="link" onClick={onShowAsset}>{t.asset ? 'Ansehen' : 'Anheften'}</button></p>}
             {active && conf.action === 'order' && <button className="btn" onClick={onCreateOrder}><WrenchRegular />Arbeitsauftrag erstellen</button>}
             {active && conf.action === 'resolve' && (openTasks > 0 || openOrders > 0) && <p className="hint">Noch offen: {[openTasks && `${openTasks} ${openTasks === 1 ? 'Aktivität' : 'Aktivitäten'}`, openOrders && `${openOrders} ${openOrders === 1 ? 'Arbeitsauftrag' : 'Arbeitsaufträge'}`].filter(Boolean).join(' und ')}.</p>}
           </>)}
           {ident && stage.id !== ident.id && <section className="identified" aria-label="Identifiziert">
             <h2>Identifiziert{active && <button className="link" onClick={() => setShown(ident.id)}>Ändern</button>}</h2>
-            <dl className="facts">{([['Ansprechpartner', t.contact?.name], ['Art', t.type && CASE_TYPE[t.type]], ['Kundenanlage', t.asset?.name], ['Seriennummer', t.serialNumber]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
+            <dl className="facts">{([['Ansprechpartner', t.contact?.name, 'contact'], ['Art', t.type && CASE_TYPE[t.type], 'type'], ['Seriennummer', t.serialNumber, 'serialNumber']] as const).filter(([, , f]) => !conf.fields.includes(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
           </section>}
         </div>
       </div>

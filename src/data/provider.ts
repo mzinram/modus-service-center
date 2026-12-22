@@ -51,7 +51,6 @@ export interface DataProvider {
   relatedAssets(ticketId: string): Promise<Ref[]>;
   asset(id: string): Promise<Asset>;
   assetHistory(id: string): Promise<AssetHistory>;
-  setAsset(ticketId: string, asset: Ref | null): Promise<void>;
 
   workOrderOptions(): Promise<WorkOrderOptions>;
   workOrders(ticketId: string): Promise<WorkOrder[]>;

@@ -47,7 +47,7 @@ npx pa app push
 | `src/sections` | Start, Eingang, Tickets, Aufträge, Plantafel |
 | `src/TicketView.tsx` | Ein Ticket |
 | `src/board` | Karte, Tourenplaner, Fahrstrecke und Zeitplan |
-| `src/components` | Dialoge und Anlagenkarte |
+| `src/components` | Dialoge, Phasen, Checkliste und die Kundenanlage (`AssetTile`, in allen Formularen gleich) |
 | `src/data/provider.ts` | Schnittstelle zwischen Oberfläche und Daten |
 | `src/data/dataverse.ts` | Alle Abfragen und Schreibzugriffe in Dataverse |
 | `src/data/demo.ts` | Beispieldaten für die lokale Entwicklung |

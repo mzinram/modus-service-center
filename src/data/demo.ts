@@ -116,7 +116,7 @@ export class DemoProvider implements DataProvider {
   async ticket(id: string) { return copy(this.t(id)); }
   async createTicket(n: NewTicket) {
     const id = uid();
-    this.list.unshift(mk(id, 1043 + this.list.length, n.title, 0, n.priority, 1, 0, { customer: n.customer, contact: n.contact, description: n.description, origin: n.origin }));
+    this.list.unshift(mk(id, 1043 + this.list.length, n.title, 0, n.priority, 1, 0, { customer: n.customer, contact: n.contact, asset: n.asset, description: n.description, origin: n.origin }));
     if (n.source) await this.linkToTicket(n.source.kind, n.source.id, id);
     return id;
   }
@@ -179,7 +179,6 @@ export class DemoProvider implements DataProvider {
       workOrders: copy(this.wos.filter((w) => w.asset?.id === id)),
     };
   }
-  async setAsset(id: string, a: Ref | null) { this.t(id).asset = a ?? undefined; }
 
   async workOrderOptions() {
     return {

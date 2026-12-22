@@ -58,6 +58,7 @@ export type TicketPatch = Partial<
   Pick<Ticket, 'title' | 'description' | 'priority' | 'type' | 'origin' | 'status' | 'serialNumber' | 'wishFrom' | 'wishTo'>
 > & {
   contact?: Ref | null;
+  asset?: Ref | null;
   customer?: Ref;
   workOrderType?: Ref | null;
   incidentType?: Ref | null;
@@ -70,6 +71,7 @@ export interface NewTicket {
   description?: string;
   customer: Ref;
   contact?: Ref;
+  asset?: Ref;
   priority: number;
   origin: number;
   source?: { kind: InboxKind; id: string };

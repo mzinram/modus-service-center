@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAction, useApp, useLoad } from '../app-context';
 import { fromLocalInput, toLocalInput } from '../format';
 import type { Asset, Ref, Ticket, WorkOrder, WorkOrderOptions } from '../types';
+import { AssetTile } from './AssetTile';
 import { Dialog, Failed, Field, Loading, Lookup } from '../ui';
 
 interface Props { ticket: Ticket; existing: WorkOrder[]; onClose: () => void; onCreated: () => void }
@@ -16,11 +17,12 @@ export function WorkOrderDialog(p: Props) {
   return <Dialog title="Arbeitsauftrag erstellen" onClose={p.onClose} wide>{r.error ? <Failed text={r.error} retry={r.reload} /> : <Loading rows={6} />}</Dialog>;
 }
 
-function Form({ ticket, existing, onClose, onCreated, options, account: initial, asset }: Props & { options: WorkOrderOptions; account?: Ref; asset?: Asset }) {
+function Form({ ticket, existing, onClose, onCreated, options, account: initial, asset: attached }: Props & { options: WorkOrderOptions; account?: Ref; asset?: Asset }) {
   const { data, go } = useApp();
   const { busy, run, error } = useAction();
   const [created, setCreated] = useState(false);
   const [account, setAccount] = useState(initial);
+  const [asset, setAsset] = useState<Asset | null>(attached ?? null);
   const [typeId, setTypeId] = useState(ticket.workOrderType?.id ?? options.types[0]?.id ?? '');
   const [incidentId, setIncidentId] = useState(ticket.incidentType?.id ?? '');
   const [priceId, setPriceId] = useState<string>();
@@ -40,7 +42,7 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
   const save = (plan: boolean) => run(async () => {
     const w = await data.createWorkOrder({
       ticketId: ticket.id, account: account!, contact: ticket.contact, type: type!, priceList: options.priceLists.find((x) => x.id === priceList),
-      incidentType: options.incidentTypes.find((x) => x.id === incidentId), priority: options.priorities.find((x) => x.id === prioId), asset: usable ? ticket.asset : undefined,
+      incidentType: options.incidentTypes.find((x) => x.id === incidentId), priority: options.priorities.find((x) => x.id === prioId), asset: usable ? { id: asset.id, name: asset.name } : undefined,
       summary: summary.trim(), instructions: instructions.trim() || undefined, duration, windowStart: fromLocalInput(from), windowEnd: fromLocalInput(to),
     });
     setCreated(true);
@@ -59,10 +61,8 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
       {error && !busy && <div className="state state-error" role="alert"><strong>Der Arbeitsauftrag wurde nicht angelegt</strong><p>{error}</p></div>}
       {existing.length > 0 && <p className="hint">Zu diesem Ticket gibt es schon {existing.length === 1 ? `den Arbeitsauftrag ${existing[0].number}` : `${existing.length} Arbeitsaufträge`}.</p>}
       <Field label="Kurzbeschreibung *">{(id) => <input id={id} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
-      <div className="row">
-        <Field label="Servicefirma *" hint={!initial ? 'Der Kontakt im Ticket gehört zu keiner Firma. Bitte wählen.' : undefined}>{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
-        <Field label="Kundenanlage" hint={asset && account && !usable ? (asset.account ? `Die Anlage gehört zu ${asset.account.name} und wird nicht übernommen. Wähle diese Firma, wenn der Einsatz dort stattfindet.` : 'Die Anlage gehört zu keiner Firma und wird nicht übernommen.') : undefined}>{(id) => <input id={id} readOnly value={ticket.asset?.name ?? 'Keine Anlage am Ticket'} />}</Field>
-      </div>
+      <Field label="Servicefirma *" hint={!initial ? 'Der Kontakt im Ticket gehört zu keiner Firma. Bitte wählen.' : undefined}>{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
+      <AssetTile inDialog value={asset} customer={account} onChange={setAsset} note={asset && account && !usable ? (asset.account ? `Die Anlage gehört zu ${asset.account.name} und wird nicht übernommen. Wähle diese Firma, wenn der Einsatz dort stattfindet.` : 'Die Anlage gehört zu keiner Firma und wird nicht übernommen.') : undefined} />
       <div className="row">
         <Field label="Arbeitsauftragstyp *">{(id) => <select id={id} value={typeId} onChange={(e) => setTypeId(e.target.value)}>{options.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
         <Field label="Preisliste *">{(id) => <select id={id} value={priceList} onChange={(e) => setPriceId(e.target.value)}>{options.priceLists.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>

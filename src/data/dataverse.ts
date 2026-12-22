@@ -208,7 +208,7 @@ export class DataverseProvider implements DataProvider {
     await create('incidents', {
       incidentid: id, title: t.title, description: t.description?.slice(0, 2000), prioritycode: t.priority, caseorigincode: t.origin,
       [t.customer.type === 'contact' ? 'customerid_contact@odata.bind' : 'customerid_account@odata.bind']: bind(t.customer.type === 'contact' ? 'contacts' : 'accounts', t.customer.id),
-      'primarycontactid@odata.bind': bind('contacts', t.contact?.id),
+      'primarycontactid@odata.bind': bind('contacts', t.contact?.id), 'm365_PrimareKundenanlage@odata.bind': bind('msdyn_customerassets', t.asset?.id),
     });
     if (t.source) await this.linkToTicket(t.source.kind, t.source.id, id);
     return id;
@@ -222,6 +222,7 @@ export class DataverseProvider implements DataProvider {
     ];
     for (const [k, col] of map) if (k in p) rec[col] = p[k] ?? null;
     if ('contact' in p) rec['primarycontactid@odata.bind'] = bind('contacts', p.contact?.id) ?? null;
+    if ('asset' in p) rec['m365_PrimareKundenanlage@odata.bind'] = bind('msdyn_customerassets', p.asset?.id) ?? null;
     if ('workOrderType' in p) rec['mc_Arbeitsauftragstyp@odata.bind'] = bind('msdyn_workordertypes', p.workOrderType?.id) ?? null;
     if ('incidentType' in p) rec['msdyn_incidenttype@odata.bind'] = bind('msdyn_incidenttypes', p.incidentType?.id) ?? null;
     if (p.customer) rec[p.customer.type === 'contact' ? 'customerid_contact@odata.bind' : 'customerid_account@odata.bind'] = bind(p.customer.type === 'contact' ? 'contacts' : 'accounts', p.customer.id);
@@ -411,7 +412,6 @@ export class DataverseProvider implements DataProvider {
       workOrders: wos.map(toWorkOrder),
     };
   }
-  async setAsset(ticketId: string, a: Ref | null) { await update('incidents', ticketId, { 'm365_PrimareKundenanlage@odata.bind': bind('msdyn_customerassets', a?.id) ?? null }); }
 
   // ---------- Arbeitsaufträge ----------
   async workOrderOptions(): Promise<WorkOrderOptions> {
