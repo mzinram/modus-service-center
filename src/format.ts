@@ -25,3 +25,10 @@ export function toLocalInput(iso?: string) {
 }
 export const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : undefined);
 export const initials = (n = '') => n.replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+/** Ganze Minuten zwischen zwei Zeitpunkten, mindestens eine */
+export const minutesBetween = (from: string, to: string) => Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
+/** Laufende Uhr, z. B. 1:04:09 */
+export function fmtClock(ms: number) {
+  const sec = Math.max(0, Math.floor(ms / 1000)), p = (x: number) => String(x).padStart(2, '0');
+  return `${Math.floor(sec / 3600)}:${p(Math.floor(sec / 60) % 60)}:${p(sec % 60)}`;
+}

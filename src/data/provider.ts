@@ -1,6 +1,6 @@
 import type {
   Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -34,6 +34,14 @@ export interface DataProvider {
   saveCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
   addCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
   removeCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
+
+  /** Meine laufende Stempelzeit, egal auf welchem Ticket */
+  running(): Promise<TimeEntry | null>;
+  timeEntries(ticketId: string): Promise<TimeEntry[]>;
+  clockIn(ticket: Pick<Ticket, 'id' | 'number'>): Promise<void>;
+  clockOut(entry: TimeEntry, end: string, note?: string): Promise<void>;
+  /** Löscht eine versehentlich gestartete, noch laufende Zeit */
+  discardTime(entry: TimeEntry): Promise<void>;
 
   timeline(ticketId: string): Promise<TimelineItem[]>;
   addActivity(ticketId: string, a: NewActivity): Promise<void>;

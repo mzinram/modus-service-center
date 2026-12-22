@@ -1,10 +1,11 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { CHECK, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO } from '../config';
+import { CHECK, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
+import { minutesBetween } from '../format';
 import type {
   Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
 import { RESOURCE_COLORS } from './shared';
@@ -110,6 +111,8 @@ const toAsset = (r: Row): Asset => ({
 
 const isTicketRef = (r?: Ref) => (r?.type === 'incident' ? r : undefined);
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'de');
+
+const TIME_COLS = ['msdyn_timeentryid', 'msdyn_start', 'msdyn_end', 'msdyn_duration', 'msdyn_externaldescription', '_modus_anfrageid_value', '_ownerid_value'];
 
 export class DataverseProvider implements DataProvider {
   readonly demo = false;
@@ -322,6 +325,33 @@ export class DataverseProvider implements DataProvider {
   }
   async addCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await this.createItem(listId, x); await this.listState(listId, all); }
   async removeCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await remove('mc_cl_items', x.id); await this.listState(listId, all); }
+
+  // ---------- Stempelzeiten ----------
+  private toTime = (r: Row): TimeEntry => ({
+    id: String(r.msdyn_timeentryid), ticket: lookup(r, 'modus_anfrageid'), start: String(r.msdyn_start), end: s(r.msdyn_end), minutes: n(r.msdyn_duration) ?? 0,
+    note: s(r.msdyn_externaldescription), by: lookup(r, 'ownerid')?.name,
+  });
+  async running(): Promise<TimeEntry | null> {
+    const rows = await list('msdyn_timeentries', { select: TIME_COLS, filter: `_ownerid_value eq ${(await this.me()).id} and msdyn_end eq null and _modus_anfrageid_value ne null and statecode eq 0`, orderBy: ['msdyn_start desc'], top: 1 });
+    return rows[0] ? this.toTime(rows[0]) : null;
+  }
+  async timeEntries(ticketId: string) {
+    return (await list('msdyn_timeentries', { select: TIME_COLS, filter: `_modus_anfrageid_value eq ${ticketId} and statecode eq 0`, orderBy: ['msdyn_start desc'], top: 200 })).map(this.toTime);
+  }
+  async clockIn(ticket: Pick<Ticket, 'id' | 'number'>) {
+    const me = await this.me();
+    const [open, resource] = await Promise.all([this.running(), list('bookableresources', { select: ['bookableresourceid'], filter: `_userid_value eq ${me.id} and statecode eq 0`, top: 1 })]);
+    if (open) throw new Error(`Du bist noch auf „${open.ticket?.name ?? 'einem Ticket'}“ eingestempelt.`);
+    // Ohne Ende gilt der Zeiteintrag als laufend
+    await create('msdyn_timeentries', {
+      msdyn_timeentryid: crypto.randomUUID(), msdyn_description: `Ticketzeit | ${ticket.number}`, msdyn_type: TIME_TYPE_WORK, msdyn_start: new Date().toISOString(),
+      'modus_AnfrageId@odata.bind': bind('incidents', ticket.id), 'msdyn_bookableresource@odata.bind': bind('bookableresources', resource[0] && String(resource[0].bookableresourceid)),
+    });
+  }
+  async clockOut(e: TimeEntry, end: string, note?: string) {
+    await update('msdyn_timeentries', e.id, { msdyn_end: end, msdyn_duration: minutesBetween(e.start, end), ...(note && { msdyn_externaldescription: note }) });
+  }
+  async discardTime(e: TimeEntry) { await remove('msdyn_timeentries', e.id); }
 
   // ---------- Aktivitäten ----------
   async timeline(ticketId: string): Promise<TimelineItem[]> {

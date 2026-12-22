@@ -29,6 +29,7 @@ export * as Msdyn_ocliveworkitemsModel from './models/Msdyn_ocliveworkitemsModel
 export * as Msdyn_prioritiesModel from './models/Msdyn_prioritiesModel';
 export * as Msdyn_resourcerequirementsModel from './models/Msdyn_resourcerequirementsModel';
 export * as Msdyn_taxcodesModel from './models/Msdyn_taxcodesModel';
+export * as Msdyn_timeentriesModel from './models/Msdyn_timeentriesModel';
 export * as Msdyn_timeoffrequestsModel from './models/Msdyn_timeoffrequestsModel';
 export * as Msdyn_workordersModel from './models/Msdyn_workordersModel';
 export * as Msdyn_workordertypesModel from './models/Msdyn_workordertypesModel';
@@ -65,6 +66,7 @@ export * from './services/Msdyn_ocliveworkitemsService';
 export * from './services/Msdyn_prioritiesService';
 export * from './services/Msdyn_resourcerequirementsService';
 export * from './services/Msdyn_taxcodesService';
+export * from './services/Msdyn_timeentriesService';
 export * from './services/Msdyn_timeoffrequestsService';
 export * from './services/Msdyn_workordersService';
 export * from './services/Msdyn_workordertypesService';

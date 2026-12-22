@@ -9,6 +9,8 @@ export const ORIGIN: Record<number, string> = {
   1: 'Telefon', 2: 'E-Mail', 3: 'Internet', 2483: 'Facebook', 3986: 'Twitter', 700610000: 'IoT', 534020001: 'Vertrag',
 };
 export const ACTIVE_STATUS: Record<number, string> = { 1: 'In Bearbeitung', 2: 'Zurückgestellt', 3: 'Warten auf Details', 4: 'Recherchieren' };
+/** Was die offenen Status bedeuten, für die Auswahl beim Statuswechsel */
+export const STATUS_HINT: Record<number, string> = { 1: 'Das Ticket wird gerade bearbeitet.', 2: 'Das Ticket ruht vorerst.', 3: 'Es fehlen noch Angaben, zum Beispiel vom Kunden.', 4: 'Die Ursache wird noch gesucht.' };
 export const STATUS: Record<number, string> = {
   ...ACTIVE_STATUS, 5: 'Problem behoben', 6: 'Storniert', 1000: 'Bereitgestellte Informationen', 2000: 'Zusammengeführt',
 };
@@ -72,7 +74,7 @@ export const PHASES: Record<string, PhaseConfig> = {
     checks: [['Ursache eingegrenzt', true], ['Entschieden, ob ein Einsatz vor Ort nötig ist', true], ['Kunde über den Stand informiert', true], ['Historie der Anlage angesehen', false], ['Garantie oder Vertrag geprüft', false], ['Lösung aus der Ferne versucht', false]],
   },
   Abschließen: {
-    fields: ['type', 'incidentType'], action: 'resolve',
+    fields: [], action: 'resolve',
     checks: [['Lösung dokumentiert', true], ['Kunde hat die Lösung bestätigt', true], ['Offene Aktivitäten erledigt', true], ['Arbeitsauftrag abgeschlossen', false], ['Daten der Kundenanlage aktualisiert', false]],
   },
   Arbeitsauftrag: {
@@ -80,13 +82,15 @@ export const PHASES: Record<string, PhaseConfig> = {
     checks: [['Arbeitsauftrag erstellt und zugeordnet', true], ['Einsatzadresse geprüft', true], ['Anweisungen für die Technik ergänzt', false], ['Benötigte Teile geklärt', false]],
   },
   Einplanen: {
-    fields: ['wishFrom', 'wishTo', 'contact', 'priority'],
+    fields: ['wishFrom', 'wishTo'],
     checks: [['Termin mit dem Kunden abgestimmt', true], ['Passende Ressource gebucht', true], ['Zugang vor Ort geklärt', false]],
   },
   'Auftrag schließen': {
-    fields: ['type', 'incidentType'], action: 'resolve',
+    fields: [], action: 'resolve',
     checks: [['Einsatzbericht liegt vor', true], ['Zeiten und Material erfasst', true], ['Kunde informiert', true]],
   },
 };
 /** Optionswerte der Checklisten-Tabellen mc_cl und mc_cl_item */
 export const CHECK = { open: 600000000, no: 600000003, allDone: 600000000, requiredDone: 600000001, notDone: 600000002, itemDone: 600000000, itemOpen: 600000001 } as const;
+/** Typ „Arbeit“ am Zeiteintrag (msdyn_timeentry) */
+export const TIME_TYPE_WORK = 192350000;

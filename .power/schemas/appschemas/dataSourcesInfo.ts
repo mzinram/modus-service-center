@@ -197,6 +197,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "msdyn_timeentries": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_timeentryid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "msdyn_timeoffrequests": {
     "tableId": "",
     "version": "",

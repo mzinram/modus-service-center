@@ -1,7 +1,8 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
+import { minutesBetween } from '../format';
 import type {
   Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, WorkOrder,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
 import { RESOURCE_COLORS } from './shared';
@@ -99,7 +100,9 @@ export class DemoProvider implements DataProvider {
     }));
   }
   async email(id: string): Promise<EmailDetail> {
-    const i = this.inboxItems.find((x) => x.id === id)!;
+    const i = this.inboxItems.find((x) => x.id === id);
+    const l = Object.values(this.lines).flat().find((x) => x.id === id);
+    if (!i) return { html: `<p>${l?.text ?? ''}</p>`, from: l?.by, to: 'service@modus.example', attachments: 0 };
     return { html: `<p>${i.preview}</p><p>Viele Grüße<br>${i.from}</p>`, from: i.from, to: 'service@modus.example', attachments: id === 'e1' ? 2 : 0 };
   }
   async linkToTicket(_k: InboxKind, id: string, ticketId: string) {
@@ -151,6 +154,16 @@ export class DemoProvider implements DataProvider {
   async saveCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
   async addCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
   async removeCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
+
+  private times: TimeEntry[] = [{ id: 'z1', ticket: ref('k1', 'Kühlanlage meldet Hochdruckstörung'), start: ago(4), end: ago(3.5), minutes: 30, note: 'Fehlerspeicher ausgelesen', by: ME.name }];
+  async running() { return copy(this.times.find((x) => !x.end) ?? null); }
+  async timeEntries(id: string) { return copy(this.times.filter((x) => x.ticket?.id === id)); }
+  async clockIn(t: Pick<Ticket, 'id' | 'number'>) {
+    if (this.times.some((x) => !x.end)) throw new Error('Du bist noch eingestempelt.');
+    this.times.unshift({ id: uid(), ticket: ref(t.id, this.t(t.id).title), start: new Date().toISOString(), minutes: 0, by: ME.name });
+  }
+  async clockOut(e: TimeEntry, end: string, note?: string) { Object.assign(this.times.find((x) => x.id === e.id)!, { end, minutes: minutesBetween(e.start, end), note }); }
+  async discardTime(e: TimeEntry) { this.times = this.times.filter((x) => x.id !== e.id); }
 
   async timeline(id: string) { return copy(this.lines[id] ?? []); }
   async addActivity(id: string, a: NewActivity) {

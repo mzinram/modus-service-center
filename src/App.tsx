@@ -6,6 +6,7 @@ import { loadProvider } from './data';
 import type { DataProvider } from './data/provider';
 import type { Me } from './types';
 import { Avatar, Failed, Loading } from './ui';
+import { RunningChip } from './components/TimeClock';
 import { NewTicketDialog } from './components/NewTicketDialog';
 import { Start } from './sections/Start';
 import { Inbox } from './sections/Inbox';
@@ -47,6 +48,7 @@ export default function App() {
   const back = useCallback(() => setPath((p) => (p.length > 1 ? p.slice(0, -1) : p)), []);
   const ctx = useMemo<AppContextValue | null>(() => (session ? { ...session, go, notify, version, refresh } : null), [session, go, notify, version, refresh]);
 
+  const top = path[path.length - 1];
   if (error) return <div className="boot"><Failed text={error} retry={() => location.reload()} /></div>;
   if (!ctx) return <div className="boot"><img src="./modus-logo.svg" alt="" width={56} /><Loading rows={2} /></div>;
 
@@ -56,6 +58,7 @@ export default function App() {
         <header className="topbar">
           <button className="brand" onClick={() => go({ to: 'start' })} aria-label="Zum Start"><img src="./modus-logo.svg" alt="" width={40} height={40} /><strong>{APP_NAME}</strong></button>
           {path.length > 1 && <button className="btn ghosty" onClick={back} aria-label={`Zurück zu ${TITLE[path[path.length - 2].to]}`}><ArrowLeftRegular />{TITLE[path[path.length - 2].to]}</button>}
+          <RunningChip hideFor={top.to === 'ticket' ? top.id : undefined} />
           <button className="btn accent push" onClick={() => setCreate(true)}><AddRegular />Neues Ticket</button>
           <span title={ctx.me.name}><Avatar name={ctx.me.name} /></span>
         </header>

@@ -183,6 +183,11 @@
           "entitySetName": "msdyn_taxcodes",
           "logicalName": "msdyn_taxcode",
           "isHidden": false
+        },
+        "zeiteintr_ge": {
+          "entitySetName": "msdyn_timeentries",
+          "logicalName": "msdyn_timeentry",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

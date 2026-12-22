@@ -1,31 +1,35 @@
 import { useState, type ReactNode } from 'react';
 import {
-  CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, ClipboardTaskRegular, DocumentRegular, EditRegular, LinkRegular,
+  CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, ClipboardTaskRegular, ContactCardRegular, DocumentRegular, EditRegular, LinkRegular,
   MailRegular, NoteRegular, PersonSwapRegular, TextDescriptionRegular, WarningRegular, WrenchRegular,
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
-import { ACTIVE_STATUS, CASE_TYPE, ORIGIN, WO } from './config';
+import { CASE_TYPE, ORIGIN, WO } from './config';
 import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
 import type { ActivityKind, Asset, Ticket, TicketPatch, TimelineItem } from './types';
 import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
 import { AssignDialog, ResolveDialog } from './components/TicketDialogs';
 import { AssetCard } from './components/AssetCard';
 import { AssetTile } from './components/AssetTile';
+import { EmailBody } from './components/EmailBody';
 import { LinkOrderDialog } from './components/LinkOrderDialog';
 import { Phases } from './components/Phases';
 import { changed, invalid, type FieldName } from './components/ticket-patch';
+import { StatusButton } from './components/StatusButton';
+import { ClockButton, TimeList } from './components/TimeClock';
 import { TicketFields } from './components/TicketFields';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
-type Tab = 'work' | 'log' | 'orders' | 'facts';
+type Tab = 'work' | 'log' | 'orders' | 'times' | 'facts';
 
 export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
-  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit' | 'text'>();
+  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit' | 'text' | 'basics'>();
   const [tab, setTab] = useState<Tab>('work');
   const r = useLoad(() => data.ticket(id), id, true);
   const lines = useLoad(() => data.timeline(id), id, true);
+  const times = useLoad(() => data.timeEntries(id), id, true);
   const wos = useLoad(() => data.workOrders(id), id, true);
 
   const t = r.data;
@@ -33,7 +37,7 @@ export function TicketView({ id }: { id: string }) {
   const close = () => setDialog(undefined);
   const setAsset = async (a: Asset | null) => { if (await run(() => data.updateTicket(id, { asset: a && { id: a.id, name: a.name } }), a ? 'Anlage angeheftet' : 'Anlage entfernt')) r.reload(); };
   const openTasks = lines.data?.filter((x) => x.state === 'offen').length ?? 0;
-  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['facts', 'Anlage und Daten']];
+  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['times', 'Zeiten', times.data?.length], ['facts', 'Anlage und Daten']];
   // Verdeckte Reiter bleiben eingehängt, damit Eingaben beim Wechsel nicht verloren gehen
   const panel = (id: Tab, name: string) => ({ role: 'tabpanel', 'aria-label': name, hidden: tab !== id, className: `case-pane pane-${id}` });
   return (
@@ -43,16 +47,21 @@ export function TicketView({ id }: { id: string }) {
           <div className="case-top">
             <h1>{t.title}</h1>
             <div className="actions">
-              {active && <StatusSelect t={t} onSaved={r.reload} />}
-              <button className="btn ghosty" onClick={() => setDialog('text')}><TextDescriptionRegular />Beschreibung</button>
-              {active ? <>
-                <button className="btn ghosty" onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>
-                <button className="btn light" onClick={() => setDialog('resolve')}><CheckmarkCircleRegular />Ticket lösen</button>
-              </> : <button className="btn light" disabled={busy} onClick={async () => { if (await run(() => data.reopenTicket(id), 'Ticket wieder geöffnet')) r.reload(); }}>Wieder öffnen</button>}
+              {active && <StatusButton t={t} onSaved={r.reload} onResolve={() => setDialog('resolve')} />}
+              <ClockButton t={t} />
+              {active ? <button className="btn light" onClick={() => setDialog('resolve')}><CheckmarkCircleRegular />Ticket lösen</button>
+                : <button className="btn light" disabled={busy} onClick={async () => { if (await run(() => data.reopenTicket(id), 'Ticket wieder geöffnet')) r.reload(); }}>Wieder öffnen</button>}
             </div>
           </div>
-          <p className="case-meta"><strong>{t.customer?.name ?? 'Ohne Kunde'}</strong><span>{t.number}</span>{!active && <StatusTag t={t} />}<Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}{active && t.resolveBy && <DueTag t={t} />}
-            <span className="owner"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} />{t.owner?.name ?? 'Ohne Besitzer'}</span></p>
+          <div className="case-top">
+            <p className="case-meta"><strong>{t.customer?.name ?? 'Ohne Kunde'}</strong><span>{t.number}</span>{!active && <StatusTag t={t} />}<Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}{active && t.resolveBy && <DueTag t={t} />}
+              <span className="owner"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} />{t.owner?.name ?? 'Ohne Besitzer'}</span></p>
+            <div className="ribbon">
+              <button onClick={() => setDialog('text')}><TextDescriptionRegular />Beschreibung</button>
+              {active && <button onClick={() => setDialog('basics')}><ContactCardRegular />Grunddaten</button>}
+              {active && <button onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>}
+            </div>
+          </div>
           <div className="tabs case-tabs" role="tablist" aria-label="Bereiche des Tickets">{tabs.map(([k, name, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{name}{!!n && <span className="count">{n}</span>}</button>)}</div>
         </>}
       </header>
@@ -84,6 +93,7 @@ export function TicketView({ id }: { id: string }) {
               {w.systemStatus !== WO.posted && w.systemStatus !== WO.canceled && <button className="btn small" onClick={() => go({ to: 'board', workOrderId: w.id })}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel'}</button>}
             </li>))}</ul>
         </div>
+        <div {...panel('times', 'Zeiten')}><TimeList entries={times.data} error={times.error} reload={times.reload} /></div>
         <div {...panel('facts', 'Anlage und Daten')}>
           <AssetCard ticket={t} busy={busy} onChange={active ? setAsset : undefined} />
           <Facts t={t} onEdit={active ? () => setDialog('edit') : undefined} />
@@ -91,32 +101,13 @@ export function TicketView({ id }: { id: string }) {
       </>}
 
       {t && dialog === 'text' && <DescriptionDialog t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
-      {t && dialog === 'edit' && <Details t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
+      {t && dialog === 'basics' && <Details t={t} title="Grunddaten" only={BASICS} onClose={close} onSaved={() => { close(); r.reload(); }} />}
+      {t && dialog === 'edit' && <Details t={t} title="Ticket bearbeiten" only={ALL} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
       {t && dialog === 'resolve' && <ResolveDialog ticket={t} openTasks={openTasks} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
       {t && dialog === 'link' && <LinkOrderDialog ticket={t} onClose={close} onDone={() => { close(); wos.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); setTab('orders'); wos.reload(); }} />}
     </article>
-  );
-}
-
-/** Statuswechsel im Kopf, speichert sofort */
-function StatusSelect({ t, onSaved }: { t: Ticket; onSaved: () => void }) {
-  const { data } = useApp();
-  const { busy, run } = useAction();
-  // Die Auswahl bleibt stehen, bis das Ticket mit neuem Änderungsdatum nachgeladen ist
-  const [next, setNext] = useState<{ status: number; seen: string }>();
-  const value = next?.seen === t.modifiedOn ? next.status : t.status;
-  const change = async (status: number) => {
-    setNext({ status, seen: t.modifiedOn });
-    if (await run(() => data.updateTicket(t.id, { status }), `Status: ${ACTIVE_STATUS[status]}`)) onSaved(); else setNext(undefined);
-  };
-  return (
-    <label className="status-select"><span>Status</span>
-      <select aria-label="Status" value={value} disabled={busy} onChange={(e) => change(+e.target.value)}>
-        {!(value in ACTIVE_STATUS) && <option value={value}>Unbekannt</option>}
-        {Object.entries(ACTIVE_STATUS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
-      </select></label>
   );
 }
 
@@ -152,19 +143,20 @@ function Facts({ t, onEdit }: { t: Ticket; onEdit?: () => void }) {
 }
 
 const ALL: FieldName[] = ['title', 'customer', 'contact', 'status', 'priority', 'type', 'origin', 'serialNumber', 'workOrderType', 'incidentType', 'wishFrom', 'wishTo', 'description'];
-function Details({ t, onClose, onSaved }: { t: Ticket; onClose: () => void; onSaved: () => void }) {
+const BASICS: FieldName[] = ['title', 'customer', 'contact', 'priority', 'type', 'serialNumber', 'origin'];
+function Details({ t, title, only, onClose, onSaved }: { t: Ticket; title: string; only: FieldName[]; onClose: () => void; onSaved: () => void }) {
   const { data } = useApp();
   const { busy, run } = useAction();
   const [draft, setDraft] = useState<TicketPatch>({});
   const p = changed(t, draft);
   const problem = invalid(t, p);
   return (
-    <Dialog title="Ticket bearbeiten" onClose={onClose} wide footer={<>
+    <Dialog title={title} onClose={onClose} wide footer={<>
       <button className="btn" onClick={onClose}>Abbrechen</button>
       <button className="btn primary" disabled={busy || !Object.keys(p).length || !!problem} onClick={async () => { if (await run(() => data.updateTicket(t.id, p), 'Änderungen gespeichert')) onSaved(); }}>Speichern</button>
     </>}>
       <AssetTile inDialog value={draft.asset === undefined ? t.asset : draft.asset} customer={draft.customer ?? t.customer} onChange={(a) => setDraft({ ...draft, asset: a && { id: a.id, name: a.name } })} />
-      <TicketFields t={t} patch={draft} onChange={setDraft} only={ALL} />
+      <TicketFields t={t} patch={draft} onChange={setDraft} only={only} />
       {problem && <p className="error-text">{problem}</p>}
     </Dialog>
   );
@@ -204,23 +196,30 @@ function Composer({ ticketId, onSaved }: { ticketId: string; onSaved: () => void
 }
 
 const ICONS: Record<string, ReactNode> = { note: <NoteRegular />, phonecall: <CallRegular />, task: <ClipboardTaskRegular />, email: <MailRegular />, incidentresolution: <CheckmarkCircleRegular /> };
+const doable = (x: TimelineItem) => x.state === 'offen' && (x.type === 'task' || x.type === 'phonecall');
 function TimelineRow({ item, onDone }: { item: TimelineItem; onDone: () => void }) {
   const { data } = useApp();
   const { busy, run } = useAction();
   const [open, setOpen] = useState(false);
-  const long = (item.text?.length ?? 0) > 220;
+  const done = async () => { if (await run(() => data.completeActivity(item), 'Als erledigt markiert')) { setOpen(false); onDone(); } };
   return (
     <li className={item.state === 'offen' ? 'open' : ''}>
-      <span className="kind">{ICONS[item.type] ?? <DocumentRegular />}</span>
-      <div>
-        <div className="line"><span className="muted">{item.typeLabel}{item.by && ` · ${item.by}`}</span><time title={fmtDateTime(item.date)}>{fmtRelative(item.date)}</time></div>
-        <strong>{item.title}</strong>
-        {item.text && <p className="body-text">{long && !open ? `${item.text.slice(0, 220)} …` : item.text}</p>}
-        {long && <button className="link" onClick={() => setOpen(!open)}>{open ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button>}
-        {item.fileName && <p className="muted">Anhang: {item.fileName}</p>}
-        {item.state === 'offen' && <div className="line"><span className="tag tag-amber">Offen{item.due && `, fällig ${fmtDateTime(item.due)}`}</span>
-          {(item.type === 'task' || item.type === 'phonecall') && <button className="btn small" disabled={busy} onClick={async () => { if (await run(() => data.completeActivity(item), 'Als erledigt markiert')) onDone(); }}>Erledigt</button>}</div>}
-      </div>
+      <button className="activity" aria-label={`${item.typeLabel} ${item.title} öffnen`} onClick={() => setOpen(true)}>
+        <span className="kind">{ICONS[item.type] ?? <DocumentRegular />}</span>
+        <span className="activity-main">
+          <span className="line"><span className="muted">{item.typeLabel}{item.by && ` · ${item.by}`}</span><time title={fmtDateTime(item.date)}>{fmtRelative(item.date)}</time></span>
+          <strong>{item.title}</strong>
+          {item.text && <span className="activity-text">{item.text}</span>}
+          {item.state === 'offen' && <span className="tag tag-amber">Offen{item.due && `, fällig ${fmtDateTime(item.due)}`}</span>}
+        </span>
+      </button>
+      {doable(item) && <button className="btn small" disabled={busy} onClick={done}>Erledigt</button>}
+      {open && <Dialog title={item.title} onClose={() => setOpen(false)} wide footer={doable(item) ? <>
+        <button className="btn" onClick={() => setOpen(false)}>Schließen</button><button className="btn primary" disabled={busy} onClick={done}><CheckmarkCircleRegular />Als erledigt markieren</button></> : undefined}>
+        <dl className="facts">{([['Art', item.typeLabel], ['Von', item.by], ['Erstellt', fmtDateTime(item.date)], ['Fällig', item.due && fmtDateTime(item.due)], ['Status', { offen: 'Offen', erledigt: 'Erledigt', abgebrochen: 'Abgebrochen' }[item.state]], ['Anhang', item.fileName]] as const)
+          .map(([k, v]) => v && <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {item.type === 'email' ? <EmailBody id={item.id} /> : <p className="body-text activity-body">{item.text || 'Kein weiterer Text hinterlegt.'}</p>}
+      </Dialog>}
     </li>
   );
 }

@@ -104,6 +104,8 @@ export interface TimelineItem {
   state: 'offen' | 'erledigt' | 'abgebrochen';
   fileName?: string;
 }
+/** Gestempelte Zeit; ohne `end` läuft sie noch */
+export interface TimeEntry { id: string; ticket?: Ref; start: string; end?: string; minutes: number; note?: string; by?: string }
 export interface NewActivity { kind: ActivityKind; title: string; text?: string; due?: string }
 
 export interface Asset {

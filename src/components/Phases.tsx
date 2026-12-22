@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { CheckmarkRegular, SaveRegular, WrenchRegular } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from '../app-context';
-import { CASE_TYPE, PHASES, WO } from '../config';
+import { PHASES, WO } from '../config';
 import type { Asset, Checklist as List, Ticket, TicketPatch, WorkOrder } from '../types';
 import { Dialog, Failed, Loading } from '../ui';
 import { AssetTile } from './AssetTile';
@@ -11,7 +11,7 @@ import { TicketFields } from './TicketFields';
 
 interface Props { t: Ticket; orders?: WorkOrder[]; openTasks: number; onChanged: () => void; onCreateOrder: () => void; onAsset: (a: Asset | null) => void }
 
-/** Arbeitsfläche des Tickets: Phasen, Checkliste der gewählten Phase, daneben das Identifizierte und die Felder */
+/** Arbeitsfläche des Tickets: Phasen, Checkliste der gewählten Phase, daneben Anlage und Felder */
 export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onAsset }: Props) {
   const { data } = useApp();
   const { busy, run } = useAction();
@@ -30,7 +30,7 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onAsset
     <section className="phase-fields" aria-label="Angaben">
       <h2>Angaben</h2>
       <AssetTile value={t.asset} customer={t.customer} busy={busy} onChange={active ? onAsset : undefined} />
-      <TicketFields t={t} patch={draft} onChange={setDraft} only={only} disabled={!active || busy} />
+      {only.length > 0 && <TicketFields t={t} patch={draft} onChange={setDraft} only={only} disabled={!active || busy} />}
       {extra}
       {dirty && <div className="save-bar" role="status">
         <span className={problem ? 'error-text' : undefined}>{problem ?? 'Du hast ungespeicherte Änderungen.'}</span>
@@ -61,7 +61,6 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onAsset
 
   const openOrders = orders?.filter((w) => w.systemStatus !== WO.completed && w.systemStatus !== WO.posted && w.systemStatus !== WO.canceled).length ?? 0;
 
-  const ident = p.stages.find((x) => x.name === 'Identifizieren');
   const viewing = stage.id !== p.activeStageId && !p.finished && at >= 0;
   return (
     <div className="phases">
@@ -90,10 +89,6 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onAsset
             {active && conf.action === 'order' && <button className="btn" onClick={onCreateOrder}><WrenchRegular />Arbeitsauftrag erstellen</button>}
             {active && conf.action === 'resolve' && (openTasks > 0 || openOrders > 0) && <p className="hint">Noch offen: {[openTasks && `${openTasks} ${openTasks === 1 ? 'Aktivität' : 'Aktivitäten'}`, openOrders && `${openOrders} ${openOrders === 1 ? 'Arbeitsauftrag' : 'Arbeitsaufträge'}`].filter(Boolean).join(' und ')}.</p>}
           </>)}
-          {ident && stage.id !== ident.id && <section className="identified" aria-label="Identifiziert">
-            <h2>Identifiziert{active && <button className="link" onClick={() => setShown(ident.id)}>Ändern</button>}</h2>
-            <dl className="facts">{([['Ansprechpartner', t.contact?.name, 'contact'], ['Art', t.type && CASE_TYPE[t.type], 'type'], ['Seriennummer', t.serialNumber, 'serialNumber']] as const).filter(([, , f]) => !conf.fields.includes(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
-          </section>}
         </div>
       </div>
       {ask && <Dialog title="Noch Pflichtpunkte offen" onClose={() => setAsk(undefined)} footer={<><button className="btn" onClick={() => { setShown(undefined); setAsk(undefined); }}>Zur Checkliste</button><button className="btn primary" disabled={busy} onClick={forward}>Trotzdem weiter</button></>}>
