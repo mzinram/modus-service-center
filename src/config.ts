@@ -64,15 +64,15 @@ interface PhaseConfig { fields: FieldName[]; /** Prüfpunkt und ob er Pflicht is
 /** Felder und Checklisten-Vorlage je Prozessphase. Der Schlüssel ist der Name der Phase. */
 export const PHASES: Record<string, PhaseConfig> = {
   Identifizieren: {
-    fields: ['title', 'customer', 'contact', 'type', 'origin', 'priority', 'serialNumber', 'description'],
+    fields: ['title', 'customer', 'contact', 'priority', 'type', 'serialNumber', 'origin'],
     checks: [['Kunde und Ansprechpartner geprüft', true], ['Problem verständlich beschrieben', true], ['Priorität festgelegt', true], ['Betroffene Kundenanlage angeheftet', false], ['Auf doppelte Tickets geprüft', false]],
   },
   Recherchieren: {
-    fields: ['status', 'incidentType', 'workOrderType', 'wishFrom', 'wishTo'], action: 'order',
+    fields: ['incidentType', 'workOrderType', 'wishFrom', 'wishTo'], action: 'order',
     checks: [['Ursache eingegrenzt', true], ['Entschieden, ob ein Einsatz vor Ort nötig ist', true], ['Kunde über den Stand informiert', true], ['Historie der Anlage angesehen', false], ['Garantie oder Vertrag geprüft', false], ['Lösung aus der Ferne versucht', false]],
   },
   Abschließen: {
-    fields: ['status', 'type'], action: 'resolve',
+    fields: ['type', 'incidentType'], action: 'resolve',
     checks: [['Lösung dokumentiert', true], ['Kunde hat die Lösung bestätigt', true], ['Offene Aktivitäten erledigt', true], ['Arbeitsauftrag abgeschlossen', false], ['Daten der Kundenanlage aktualisiert', false]],
   },
   Arbeitsauftrag: {
@@ -84,7 +84,7 @@ export const PHASES: Record<string, PhaseConfig> = {
     checks: [['Termin mit dem Kunden abgestimmt', true], ['Passende Ressource gebucht', true], ['Zugang vor Ort geklärt', false]],
   },
   'Auftrag schließen': {
-    fields: ['status', 'type'], action: 'resolve',
+    fields: ['type', 'incidentType'], action: 'resolve',
     checks: [['Einsatzbericht liegt vor', true], ['Zeiten und Material erfasst', true], ['Kunde informiert', true]],
   },
 };

@@ -48,7 +48,7 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onShowA
 
   const at = p.stages.findIndex((x) => x.id === p.activeStageId);
   const stage = p.stages.find((x) => x.id === shown) ?? p.stages[Math.max(0, at)];
-  const conf = PHASES[stage.name] ?? { fields: ['status'], checks: [] };
+  const conf = PHASES[stage.name] ?? { fields: ['priority'], checks: [] };
   const listOf = (stageId: string, name: string): List => lists.data?.find((l) => l.stageId === stageId)
     ?? { stageId, items: (PHASES[name]?.checks ?? []).map(([text, required], i) => ({ id: `neu-${i}`, no: (i + 1) * 10, name: text, required, done: false })) };
   const missing = at >= 0 && lists.data ? listOf(p.stages[at].id, p.stages[at].name).items.filter((x) => x.required && !x.done) : [];
@@ -84,16 +84,15 @@ export function Phases({ t, orders, openTasks, onChanged, onCreateOrder, onShowA
           </div>}
         </div>
         <div className="phase-side">
-          {ident && stage.id !== ident.id && <section className="identified" aria-label="Identifiziert">
-            <h2>Identifiziert{active && <button className="link" onClick={() => setShown(ident.id)}>Ändern</button>}</h2>
-            <p className="body-text">{t.description || 'Keine Beschreibung hinterlegt.'}</p>
-            <dl className="facts">{([['Ansprechpartner', t.contact?.name], ['Art', t.type && CASE_TYPE[t.type]], ['Kundenanlage', t.asset?.name], ['Seriennummer', t.serialNumber]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
-          </section>}
           {fields(conf.fields, <>
             {stage.id === ident?.id && <p className="asset-line"><span><small>Kundenanlage</small>{t.asset?.name ?? 'Noch keine angeheftet'}</span><button className="link" onClick={onShowAsset}>{t.asset ? 'Ansehen' : 'Anheften'}</button></p>}
             {active && conf.action === 'order' && <button className="btn" onClick={onCreateOrder}><WrenchRegular />Arbeitsauftrag erstellen</button>}
             {active && conf.action === 'resolve' && (openTasks > 0 || openOrders > 0) && <p className="hint">Noch offen: {[openTasks && `${openTasks} ${openTasks === 1 ? 'Aktivität' : 'Aktivitäten'}`, openOrders && `${openOrders} ${openOrders === 1 ? 'Arbeitsauftrag' : 'Arbeitsaufträge'}`].filter(Boolean).join(' und ')}.</p>}
           </>)}
+          {ident && stage.id !== ident.id && <section className="identified" aria-label="Identifiziert">
+            <h2>Identifiziert{active && <button className="link" onClick={() => setShown(ident.id)}>Ändern</button>}</h2>
+            <dl className="facts">{([['Ansprechpartner', t.contact?.name], ['Art', t.type && CASE_TYPE[t.type]], ['Kundenanlage', t.asset?.name], ['Seriennummer', t.serialNumber]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '–'}</dd></div>)}</dl>
+          </section>}
         </div>
       </div>
       {ask && <Dialog title="Noch Pflichtpunkte offen" onClose={() => setAsk(undefined)} footer={<><button className="btn" onClick={() => { setShown(undefined); setAsk(undefined); }}>Zur Checkliste</button><button className="btn primary" disabled={busy} onClick={forward}>Trotzdem weiter</button></>}>

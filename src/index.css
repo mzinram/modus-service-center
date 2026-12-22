@@ -304,6 +304,8 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--sky-2); }
 .pane-orders { display: grid; gap: 16px; align-content: start; } .pane-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .order-rows { display: grid; gap: 8px; } .order-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; background: #fff; border-radius: 14px; padding: 14px 18px; } .order-rows li > span:first-child { flex: 1 1 220px; min-width: 0; display: grid; overflow-wrap: anywhere; } .order-rows small { color: var(--ink-2); font-size: 14px; }
 .panel { background: #fff; border-radius: 18px; padding: 20px 24px; display: grid; gap: 12px; min-width: 0; } .panel h2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.status-select { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; } .status-select select { width: auto; min-height: 40px; border-radius: 99px; padding-left: 14px; font-weight: 600; color: var(--navy); background-color: #fff; }
+.description { min-height: min(44vh, 380px); line-height: 1.55; font-size: 16px; }
 /* Phasen: Schritte, Checkliste als Hauptsache, Angaben daneben */
 .phases { display: grid; gap: 20px; }
 .steps { display: flex; gap: 10px; } .steps li { flex: 1; min-width: 0; }
@@ -311,14 +313,14 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--sky-2); }
 .steps i { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--navy); font: 650 15px/1 var(--display); } .steps span { min-width: 0; display: grid; } .steps strong { font-size: 16px; color: var(--navy); overflow-wrap: anywhere; } .steps small { font-size: 13px; }
 .steps .done i { background: var(--navy); color: #fff; } .steps .current i { background: var(--orange); color: #2b1700; } .steps .shown button { background: #fff; border-color: var(--navy); }
 .phase-body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-.phase-main { background: #fff; border-radius: 18px; padding: 22px 26px; min-width: 0; } .phase-side { display: grid; gap: 28px; min-width: 0; padding-top: 22px; } .no-process { display: grid; gap: 12px; }
+.phase-main { background: #fff; border-radius: 18px; padding: 22px 26px; min-width: 0; } .phase-side { display: grid; gap: 28px; min-width: 0; } .no-process { display: grid; gap: 12px; }
 .checklist { display: grid; gap: 4px; } .checklist[hidden] { display: none; } .phase-body h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .checklist h3 { margin: 14px 0 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .checklist li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; border-bottom: 1px solid var(--line); } .checklist label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 11px 0; font-size: 16px; cursor: pointer; overflow-wrap: anywhere; }
 .checklist input[type=checkbox] { flex: none; width: 22px; height: 22px; min-height: 0; accent-color: var(--navy); } .checklist li.done label { color: var(--ink-2); } .check-tools { display: flex; } .check-tools .icon-btn { color: var(--ink-2); }
 .check-note { flex: 1 1 100%; margin: 0 0 10px 43px; } .check-comment { flex: 0 0 100%; padding: 0 0 11px 43px; margin-top: -5px; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
 .check-add { display: flex; gap: 8px; margin-top: 14px; } .check-add input { flex: 1; min-width: 0; }
 .phase-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; }
-.identified, .phase-fields { display: grid; gap: 12px; min-width: 0; } .identified h2 { justify-content: space-between; } .identified h2 .link { font-size: 15px; font-weight: 400; } .identified .body-text { max-height: 9em; overflow: auto; }
+.identified, .phase-fields { display: grid; gap: 12px; min-width: 0; } .identified h2 { justify-content: space-between; } .identified h2 .link { font-size: 15px; font-weight: 400; } .phase-fields { background: #fff; border-radius: 18px; padding: 22px 24px; } .identified { padding: 0 24px; }
 .asset-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .asset-line span { display: grid; min-width: 0; overflow-wrap: anywhere; } .asset-line small { font-size: 13px; font-weight: 600; color: var(--ink-2); } .phase-fields > .btn { justify-self: start; }
 .dialog .state-error { margin: 0; max-width: none; }
 .case-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
@@ -333,7 +335,7 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--sky-2); }
 .dialog.sheet { margin: 0 0 0 auto; width: min(680px, 100vw); height: 100dvh; max-height: none; border-radius: 24px 0 0 24px; } .sheet .dialog-body { flex: 1; display: flex; flex-direction: column; } .dialog.sheet footer { margin-top: auto; }
 
 @media (max-width: 1000px) {
-  .start-in, .phase-body, .pane-log, .pane-facts { grid-template-columns: minmax(0, 1fr); } .phase-side { padding-top: 0; }
+  .start-in, .phase-body, .pane-log, .pane-facts { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lanes { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 }
@@ -350,6 +352,7 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: var(--sky-2); }
   .planner { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46vh auto; } .map-area { order: -1; } .plan-pane { overflow: visible; } .tour-week { grid-template-columns: minmax(0, 1fr); overflow: visible; } .board-tools { flex-wrap: wrap; }
   .req-pane { border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 14px; } .req-pane .small-text { display: none; }
   .field-grid { grid-template-columns: minmax(0, 1fr); } .phase-main { padding: 18px 16px; } .steps { gap: 6px; } .steps button { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 8px; } .steps strong { font-size: 13px; letter-spacing: -.02em; } .steps small { font-size: 12px; }
+  .phase-fields { padding: 18px 16px; } .identified { padding: 0 16px; } .status-select span { display: none; }
   .case-tabs button { padding-inline: 11px; font-size: 14px; }
   .res-cell { width: 130px; } .date-nav { flex-wrap: wrap; } .dialog.sheet { border-radius: 0; }
 }

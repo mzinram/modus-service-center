@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import {
   CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, ClipboardTaskRegular, DocumentRegular, EditRegular, LinkRegular,
-  MailRegular, NoteRegular, PersonSwapRegular, WarningRegular, WrenchRegular,
+  MailRegular, NoteRegular, PersonSwapRegular, TextDescriptionRegular, WarningRegular, WrenchRegular,
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
-import { CASE_TYPE, ORIGIN, WO } from './config';
+import { ACTIVE_STATUS, CASE_TYPE, ORIGIN, WO } from './config';
 import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
 import type { ActivityKind, Ticket, TicketPatch, TimelineItem } from './types';
 import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
@@ -21,7 +21,7 @@ type Tab = 'work' | 'log' | 'orders' | 'facts';
 export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
-  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit'>();
+  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit' | 'text'>();
   const [tab, setTab] = useState<Tab>('work');
   const r = useLoad(() => data.ticket(id), id, true);
   const lines = useLoad(() => data.timeline(id), id, true);
@@ -41,13 +41,15 @@ export function TicketView({ id }: { id: string }) {
           <div className="case-top">
             <h1>{t.title}</h1>
             <div className="actions">
+              {active && <StatusSelect t={t} onSaved={r.reload} />}
+              <button className="btn ghosty" onClick={() => setDialog('text')}><TextDescriptionRegular />Beschreibung</button>
               {active ? <>
                 <button className="btn ghosty" onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>
                 <button className="btn light" onClick={() => setDialog('resolve')}><CheckmarkCircleRegular />Ticket lösen</button>
               </> : <button className="btn light" disabled={busy} onClick={async () => { if (await run(() => data.reopenTicket(id), 'Ticket wieder geöffnet')) r.reload(); }}>Wieder öffnen</button>}
             </div>
           </div>
-          <p className="case-meta"><strong>{t.customer?.name ?? 'Ohne Kunde'}</strong><span>{t.number}</span><StatusTag t={t} /><Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}{active && t.resolveBy && <DueTag t={t} />}
+          <p className="case-meta"><strong>{t.customer?.name ?? 'Ohne Kunde'}</strong><span>{t.number}</span>{!active && <StatusTag t={t} />}<Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}{active && t.resolveBy && <DueTag t={t} />}
             <span className="owner"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} />{t.owner?.name ?? 'Ohne Besitzer'}</span></p>
           <div className="tabs case-tabs" role="tablist" aria-label="Bereiche des Tickets">{tabs.map(([k, name, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{name}{!!n && <span className="count">{n}</span>}</button>)}</div>
         </>}
@@ -86,12 +88,49 @@ export function TicketView({ id }: { id: string }) {
         </div>
       </>}
 
+      {t && dialog === 'text' && <DescriptionDialog t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'edit' && <Details t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
       {t && dialog === 'resolve' && <ResolveDialog ticket={t} openTasks={openTasks} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
       {t && dialog === 'link' && <LinkOrderDialog ticket={t} onClose={close} onDone={() => { close(); wos.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); setTab('orders'); wos.reload(); }} />}
     </article>
+  );
+}
+
+/** Statuswechsel im Kopf, speichert sofort */
+function StatusSelect({ t, onSaved }: { t: Ticket; onSaved: () => void }) {
+  const { data } = useApp();
+  const { busy, run } = useAction();
+  // Die Auswahl bleibt stehen, bis das Ticket mit neuem Änderungsdatum nachgeladen ist
+  const [next, setNext] = useState<{ status: number; seen: string }>();
+  const value = next?.seen === t.modifiedOn ? next.status : t.status;
+  const change = async (status: number) => {
+    setNext({ status, seen: t.modifiedOn });
+    if (await run(() => data.updateTicket(t.id, { status }), `Status: ${ACTIVE_STATUS[status]}`)) onSaved(); else setNext(undefined);
+  };
+  return (
+    <label className="status-select"><span>Status</span>
+      <select aria-label="Status" value={value} disabled={busy} onChange={(e) => change(+e.target.value)}>
+        {!(value in ACTIVE_STATUS) && <option value={value}>Unbekannt</option>}
+        {Object.entries(ACTIVE_STATUS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+      </select></label>
+  );
+}
+
+function DescriptionDialog({ t, onClose, onSaved }: { t: Ticket; onClose: () => void; onSaved: () => void }) {
+  const { data } = useApp();
+  const { busy, run } = useAction();
+  const [text, setText] = useState(t.description ?? '');
+  const save = async () => { if (await run(() => data.updateTicket(t.id, { description: text.trim() || undefined }), 'Beschreibung gespeichert')) onSaved(); };
+  if (t.state !== 0) return <Dialog title="Beschreibung" onClose={onClose} wide><p className="body-text">{t.description || 'Keine Beschreibung hinterlegt.'}</p></Dialog>;
+  return (
+    <Dialog title="Beschreibung" onClose={onClose} wide footer={<>
+      <button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn primary" disabled={busy || text.trim() === (t.description ?? '').trim()} onClick={save}>Speichern</button>
+    </>}>
+      <textarea aria-label="Beschreibung" className="description" autoFocus maxLength={2000} placeholder="Worum geht es?" value={text} onChange={(e) => setText(e.target.value)} />
+    </Dialog>
   );
 }
 
