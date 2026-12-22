@@ -1,0 +1,188 @@
+import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
+import type {
+  Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, WorkOrder,
+} from '../types';
+import type { DataProvider } from './provider';
+import { RESOURCE_COLORS } from './shared';
+
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const at = (day: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
+const ref = (id: string, name: string, type?: string): Ref => ({ id, name, type });
+let seq = 100;
+const uid = () => `demo-${++seq}`;
+const copy = <T,>(v: T): T => structuredClone(v);
+
+const ME = ref('u1', 'Sie (Beispiel)', 'systemuser');
+const USERS = [ME, ref('u2', 'Anna Beispiel', 'systemuser'), ref('u3', 'Jonas Muster', 'systemuser'), ref('t1', 'Service Innendienst', 'team')];
+const ACCOUNTS = [ref('a1', 'Nordwerk Kältetechnik GmbH', 'account'), ref('a2', 'Hotel Seeblick', 'account'), ref('a3', 'Bäckerei Kornfeld KG', 'account')];
+const CONTACTS = [ref('c1', 'Petra Sommer', 'contact'), ref('c2', 'Ralf Winter', 'contact'), ref('c3', 'Mia Herbst', 'contact')];
+const STAGES = ['Identifizieren', 'Recherchieren', 'Beheben'].map((n, i) => ({ id: `s${i}`, name: n }));
+
+const mk = (id: string, n: number, title: string, acc: number, prio: number, status: number, h: number, more: Partial<Ticket> = {}): Ticket => ({
+  id, number: `CAS-0${n}-DEMO`, title, customer: ACCOUNTS[acc], contact: CONTACTS[acc], owner: ME, priority: prio, type: 2, origin: 2, state: 0, status,
+  escalated: false, createdOn: ago(h), modifiedOn: ago(h / 2), ...more,
+});
+
+/** Beispieldaten für die lokale Entwicklung. Alles frei erfunden. */
+export class DemoProvider implements DataProvider {
+  readonly demo = true;
+  private list: Ticket[] = [
+    mk('k1', 1042, 'Kühlanlage meldet Hochdruckstörung', 0, 1, 1, 5, { asset: ref('as1', 'Verbundanlage VK-200'), escalated: true, resolveBy: at(0, 23), description: 'Seit heute früh schaltet die Anlage alle 20 Minuten ab. Fehlercode E-17 im Display.\nWare ist noch im sicheren Bereich.' }),
+    mk('k2', 1041, 'Backofen heizt ungleichmäßig', 2, 2, 4, 26, { resolveBy: at(2, 12) }),
+    mk('k3', 1039, 'Frage zur Wartungsrechnung', 1, 3, 3, 50, { type: 1, origin: 1, owner: USERS[1] }),
+    mk('k4', 1036, 'Klimagerät Zimmer 214 tropft', 1, 2, 1, 73, { owner: USERS[3], asset: ref('as3', 'Klimagerät Zimmer 214') }),
+    mk('k5', 1030, 'Türdichtung Kühlzelle ersetzen', 0, 2, 5, 200, { state: 1 }),
+  ];
+  private assetList: Asset[] = [
+    { id: 'as1', name: 'Verbundanlage VK-200', account: ACCOUNTS[0], product: 'VK-200', category: 'Kälteanlage', location: 'Halle 2', serial: 'SN-48213', state: 0 },
+    { id: 'as2', name: 'Kühlzelle 4', account: ACCOUNTS[0], product: 'KZ-40', category: 'Kühlzelle', parent: ref('as1', 'Verbundanlage VK-200'), serial: 'SN-48990', state: 0 },
+    { id: 'as3', name: 'Klimagerät Zimmer 214', account: ACCOUNTS[1], product: 'AirSplit 25', category: 'Klimagerät', state: 0 },
+    { id: 'as4', name: 'Etagenofen Süd', account: ACCOUNTS[2], product: 'EO-3', category: 'Backofen', state: 0 },
+  ];
+  private inboxItems: InboxItem[] = [
+    { id: 'e1', kind: 'email', title: 'Hochdruckstörung an Anlage 2', from: 'Petra Sommer', customer: CONTACTS[0], preview: 'Guten Morgen, seit heute früh schaltet unsere Anlage immer wieder ab …', date: ago(1), ticket: ref('k1', 'CAS-01042-DEMO') },
+    { id: 'e2', kind: 'email', title: 'Ersatzteil für Spülmaschine', from: 'Ralf Winter', customer: CONTACTS[1], preview: 'Hallo zusammen, wir benötigen eine neue Pumpe für die Spülmaschine im Erdgeschoss.', date: ago(2) },
+    { id: 'e3', kind: 'email', title: 'Terminwunsch Wartung', from: 'info@kornfeld.example', preview: 'Können Sie die Wartung in der ersten Januarwoche einplanen?', date: ago(20) },
+    { id: 'o1', kind: 'conversation', title: 'Chat: Öffnungszeiten Notdienst', from: 'Mia Herbst', customer: CONTACTS[2], preview: 'Fragt nach der Erreichbarkeit des Notdienstes an Feiertagen.', date: ago(0.4), channel: 'Livechat', status: 'Offen' },
+    { id: 'o2', kind: 'conversation', title: 'Anruf von Hotel Seeblick', from: 'Hotel Seeblick', customer: ACCOUNTS[1], date: ago(28), channel: 'Sprachanruf', status: 'Geschlossen', ticket: ref('k3', 'CAS-01039-DEMO') },
+  ];
+  private stage: Record<string, number> = { k1: 1, k2: 1, k5: 2 };
+  private lines: Record<string, TimelineItem[]> = {
+    k1: [
+      { id: 'l1', type: 'email', typeLabel: 'E-Mail', title: 'Hochdruckstörung an Anlage 2', text: 'Seit heute früh schaltet unsere Anlage immer wieder ab.', date: ago(5), by: 'Petra Sommer', state: 'erledigt' },
+      { id: 'l2', type: 'phonecall', typeLabel: 'Telefonanruf', title: 'Rückruf Petra Sommer', text: 'Kondensator verschmutzt? Fotos folgen.', date: ago(4), by: ME.name, state: 'erledigt' },
+      { id: 'l3', type: 'task', typeLabel: 'Aufgabe', title: 'Ersatzlüfter prüfen', date: ago(3), due: at(0, 15), by: ME.name, state: 'offen' },
+    ],
+  };
+  private wos: (WorkOrder & { ticketId?: string })[] = [
+    { id: 'w1', number: '00871', summary: 'Klimagerät prüfen, Ablauf reinigen', systemStatus: 690970001, statusName: 'Geplant', type: 'Reparatur', account: ACCOUNTS[1], asset: ref('as3', 'Klimagerät Zimmer 214'), createdOn: ago(60), ticketId: 'k4' },
+  ];
+  private reqs: Requirement[] = [
+    { id: 'r1', name: '00872', duration: 120, workOrder: ref('w2', '00872'), account: 'Bäckerei Kornfeld KG', city: 'Gütersloh', priority: 'Normal', createdOn: ago(20) },
+    { id: 'r2', name: '00873', duration: 60, workOrder: ref('w3', '00873'), account: 'Hotel Seeblick', city: 'Bielefeld', priority: 'Hoch', createdOn: ago(3), from: at(0, 8), to: at(1, 17) },
+  ];
+  private res: Resource[] = ['Techniker Nord', 'Techniker Süd', 'Techniker West', 'Technikerin Ost', 'Servicefahrzeug 1'].map((name, i) => ({ id: `t${i}`, name, kind: i === 4 ? 'Ausrüstung' : 'Benutzer', color: RESOURCE_COLORS[i] }));
+  private books: Booking[] = [
+    { id: 'b1', name: '00871', resourceId: 't0', start: at(0, 8), end: at(0, 10, 30), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w1', '00871'), account: 'Hotel Seeblick', city: 'Bielefeld' },
+    { id: 'b2', name: '00868', resourceId: 't1', start: at(0, 9), end: at(0, 12), statusId: 'p3', statusName: 'In Arbeit', phase: PHASE.inProgress, workOrder: ref('w9', '00868'), account: 'Nordwerk Kältetechnik GmbH', city: 'Herford' },
+    { id: 'b3', name: '00866', resourceId: 't1', start: at(0, 11), end: at(0, 13), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w8', '00866'), account: 'Bäckerei Kornfeld KG', city: 'Gütersloh' },
+    { id: 'b4', name: '00860', resourceId: 't3', start: at(1, 7, 30), end: at(1, 11), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w7', '00860'), account: 'Hotel Seeblick', city: 'Bielefeld' },
+  ];
+
+  async me() { return ME; }
+
+  async inbox(kind: InboxKind): Promise<InboxItem[]> {
+    if (kind !== 'case') return copy(this.inboxItems.filter((i) => i.kind === kind));
+    return this.list.filter((t) => t.state === 0).map((t) => ({
+      id: t.id, kind: 'case', title: t.title, from: t.customer?.name, customer: t.customer, preview: t.description, date: t.createdOn,
+      channel: 'E-Mail', status: STATUS[t.status], ticket: ref(t.id, t.number), owner: t.owner?.name,
+    }));
+  }
+  async email(id: string): Promise<EmailDetail> {
+    const i = this.inboxItems.find((x) => x.id === id)!;
+    return { html: `<p>${i.preview}</p><p>Viele Grüße<br>${i.from}</p>`, from: i.from, to: 'service@modus.example', attachments: id === 'e1' ? 2 : 0 };
+  }
+  async linkToTicket(_k: InboxKind, id: string, ticketId: string) {
+    this.inboxItems.find((x) => x.id === id)!.ticket = ref(ticketId, this.list.find((t) => t.id === ticketId)!.number);
+  }
+
+  async tickets(scope: TicketScope, search: string) {
+    const q = search.toLowerCase();
+    return copy(this.list.filter((t) => (scope === 'closed' ? t.state !== 0 : t.state === 0)
+      && (scope !== 'mine' || t.owner?.id === ME.id) && (scope !== 'teams' || t.owner?.type === 'team')
+      && (!q || `${t.number} ${t.title} ${t.customer?.name}`.toLowerCase().includes(q))));
+  }
+  private t(id: string) { const t = this.list.find((x) => x.id === id); if (!t) throw new Error('Ticket nicht gefunden'); return t; }
+  async ticket(id: string) { return copy(this.t(id)); }
+  async createTicket(n: NewTicket) {
+    const id = uid();
+    this.list.unshift(mk(id, 1043 + this.list.length, n.title, 0, n.priority, 1, 0, { customer: n.customer, contact: n.contact, description: n.description, origin: n.origin }));
+    if (n.source) await this.linkToTicket(n.source.kind, n.source.id, id);
+    return id;
+  }
+  async updateTicket(id: string, p: TicketPatch) {
+    const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v ?? undefined]));
+    Object.assign(this.t(id), clean, { modifiedOn: new Date().toISOString() });
+    if (p.status && !ACTIVE_STATUS[p.status]) throw new Error('Ungültiger Status');
+  }
+  async assignTicket(id: string, to: Ref) { this.t(id).owner = to; }
+  async resolveTicket(id: string, resolution: string, status: number) {
+    Object.assign(this.t(id), { state: 1, status });
+    (this.lines[id] ??= []).unshift({ id: uid(), type: 'incidentresolution', typeLabel: 'Lösung', title: resolution, date: new Date().toISOString(), by: ME.name, state: 'erledigt' });
+  }
+  async cancelTicket(id: string) { Object.assign(this.t(id), { state: 2, status: 6 }); }
+  async reopenTicket(id: string) { Object.assign(this.t(id), { state: 0, status: 1 }); }
+
+  async process(id: string): Promise<TicketProcess> {
+    return { instanceId: id, source: 'demo', name: 'Prozess Telefon zu Anfrage', stages: STAGES, activeStageId: STAGES[this.stage[id] ?? 0].id, finished: this.t(id).state === 1 };
+  }
+  async startProcess() { /* Demo startet jeden Prozess selbst */ }
+  async setStage(_t: string, p: TicketProcess, s: string) { this.stage[p.instanceId] = STAGES.findIndex((x) => x.id === s); }
+  async finishProcess() { /* im Demo ohne Wirkung */ }
+
+  async timeline(id: string) { return copy(this.lines[id] ?? []); }
+  async addActivity(id: string, a: NewActivity) {
+    (this.lines[id] ??= []).unshift({
+      id: uid(), type: a.kind, typeLabel: { note: 'Notiz', phonecall: 'Telefonanruf', task: 'Aufgabe' }[a.kind], title: a.title, text: a.text, due: a.due,
+      date: new Date().toISOString(), by: ME.name, state: a.kind === 'task' ? 'offen' : 'erledigt',
+    });
+  }
+  async completeActivity(i: TimelineItem) { for (const l of Object.values(this.lines)) { const x = l.find((y) => y.id === i.id); if (x) x.state = 'erledigt'; } }
+
+  private find(l: Ref[], q: string) { return l.filter((x) => x.name.toLowerCase().includes(q.toLowerCase())); }
+  async searchAssignees(q: string) { return this.find(USERS, q); }
+  async searchCustomers(q: string) { return this.find([...ACCOUNTS, ...CONTACTS], q); }
+  async searchAccounts(q: string) { return this.find(ACCOUNTS, q); }
+  async searchContacts(q: string) { return this.find(CONTACTS, q); }
+  async accountOf(c?: Ref) { return c?.type === 'contact' ? ACCOUNTS[CONTACTS.findIndex((x) => x.id === c.id)] : c; }
+
+  async assets(accountId: string | undefined, q: string) {
+    return copy(this.assetList.filter((a) => (!accountId || a.account?.id === accountId) && a.name.toLowerCase().includes(q.toLowerCase())));
+  }
+  async relatedAssets(id: string) { return id === 'k1' ? [ref('as2', 'Kühlzelle 4')] : []; }
+  async asset(id: string) { return copy(this.assetList.find((a) => a.id === id)!); }
+  async assetHistory(id: string): Promise<AssetHistory> {
+    return {
+      tickets: this.list.filter((t) => t.asset?.id === id).map((t) => ({ id: t.id, number: t.number, title: t.title, date: t.createdOn, status: STATUS[t.status] })),
+      workOrders: copy(this.wos.filter((w) => w.asset?.id === id)),
+    };
+  }
+  async setAsset(id: string, a: Ref | null) { this.t(id).asset = a ?? undefined; }
+
+  async workOrderOptions() {
+    return {
+      types: [ref('wt1', 'Reparatur'), ref('wt2', 'Wartung'), ref('wt3', 'Installation')],
+      incidentTypes: [{ ...ref('it1', 'Störung Kälteanlage'), duration: 120 }, { ...ref('it2', 'Jährliche Wartung'), duration: 180 }],
+      priorities: [ref('p1', 'Hoch'), ref('p2', 'Normal')],
+      priceLists: [ref('pl1', 'Standardpreisliste')],
+    };
+  }
+  async workOrders(id: string) { return copy(this.wos.filter((w) => w.ticketId === id)); }
+  async createWorkOrder(n: NewWorkOrder) {
+    const number = `00${874 + this.wos.length}`;
+    const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticketId: n.ticketId };
+    this.wos.unshift(w);
+    this.reqs.unshift({ id: uid(), name: number, duration: n.duration, workOrder: ref(w.id, number), account: n.account.name, priority: n.priority?.name, ticketId: n.ticketId, createdOn: w.createdOn, from: n.windowStart, to: n.windowEnd });
+    return copy(w);
+  }
+
+  async resources() { return this.res; }
+  async bookingStatuses(): Promise<BookingStatus[]> { return Object.entries(PHASE_LABEL).map(([k, name], i) => ({ id: `p${i}`, name, phase: Number(k) })); }
+  async bookings(f: string, t: string) { return copy(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
+  async bookingDate(id: string) { return this.books.find((b) => b.workOrder?.id === id)?.start; }
+  async requirements() { return copy(this.reqs); }
+  async book(r: Requirement, resourceId: string, start: Date, end: Date) {
+    this.reqs = this.reqs.filter((x) => x.id !== r.id);
+    this.books.push({ id: uid(), name: r.name, resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account: r.account, city: r.city });
+    const w = this.wos.find((x) => x.id === r.workOrder.id); if (w) Object.assign(w, { systemStatus: 690970001, statusName: 'Geplant' });
+  }
+  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date) {
+    Object.assign(this.books.find((x) => x.id === b.id)!, { resourceId, start: start.toISOString(), end: end.toISOString() });
+  }
+  async setBookingStatus(b: Booking, statusId: string) {
+    const s = (await this.bookingStatuses()).find((x) => x.id === statusId)!;
+    Object.assign(this.books.find((x) => x.id === b.id)!, { statusId, statusName: s.name, phase: s.phase });
+    if (s.phase === PHASE.canceled && b.workOrder) this.reqs.unshift({ id: uid(), name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000, workOrder: b.workOrder, account: b.account, city: b.city, createdOn: new Date().toISOString() });
+  }
+}

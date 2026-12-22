@@ -1,0 +1,458 @@
+import type { IContext } from '@microsoft/power-apps/app';
+import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
+import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
+import { PHASE, PROCESSES, WO } from '../config';
+import type {
+  Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, WorkOrder, WorkOrderOptions,
+} from '../types';
+import type { DataProvider } from './provider';
+import { RESOURCE_COLORS } from './shared';
+import { toText } from './text';
+
+type Row = Record<string, unknown>;
+type SetName = Exclude<keyof typeof dataSourcesInfo, 'closeincident'>;
+interface Query { select?: string[]; filter?: string; orderBy?: string[]; top?: number; expand?: string[] }
+
+const LABEL = '@OData.Community.Display.V1.FormattedValue';
+const TYPE = '@Microsoft.Dynamics.CRM.lookuplogicalname';
+
+const client = getClient(dataSourcesInfo);
+
+async function unwrap<T>(p: Promise<IOperationResult<T>>): Promise<T> {
+  const r = await p;
+  if (!r.success) throw new Error(message(r.error));
+  return r.data;
+}
+/** Holt aus Fehlern des SDK den Text, den Dataverse geliefert hat. */
+function message(e: unknown): string {
+  const raw = (e as { message?: string } | undefined)?.message ?? '';
+  const inner = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw)?.[1];
+  return inner?.replace(/\\"/g, '"').replace(/\\r?\\n/g, ' ') || raw || 'Der Aufruf in Dataverse ist fehlgeschlagen.';
+}
+
+const list = (set: SetName, q: Query) => unwrap(client.retrieveMultipleRecordsAsync<Row>(set, q));
+const get = (set: SetName, id: string, q: Query = {}) => unwrap(client.retrieveRecordAsync<Row>(set, id, q));
+const create = (set: SetName, rec: Row) => unwrap(client.createRecordAsync<Row, Row>(set, compact(rec)));
+const update = (set: SetName, id: string, rec: Row) => unwrap(client.updateRecordAsync<Row, Row>(set, id, rec));
+
+const compact = (r: Row) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== ''));
+const s = (v: unknown) => (v == null || v === '' ? undefined : String(v));
+const n = (v: unknown) => (v == null ? undefined : Number(v));
+const label = (r: Row, col: string) => s(r[col + LABEL]);
+const quote = (v: string) => v.replace(/'/g, "''");
+const bind = (set: string, id?: string) => (id ? `/${set}(${id})` : undefined);
+const lookup = (r: Row, col: string): Ref | undefined => {
+  const id = s(r[`_${col}_value`]);
+  return id ? { id, name: s(r[`_${col}_value${LABEL}`]) ?? '(ohne Namen)', type: s(r[`_${col}_value${TYPE}`]) } : undefined;
+};
+const TICKET_COLS = [
+  'incidentid', 'ticketnumber', 'title', 'description', '_customerid_value', '_primarycontactid_value', '_ownerid_value', 'prioritycode', 'casetypecode',
+  'caseorigincode', 'statecode', 'statuscode', '_subjectid_value', '_productid_value', 'productserialnumber', '_m365_primarekundenanlage_value',
+  '_mc_arbeitsauftragstyp_value', '_msdyn_incidenttype_value', 'mc_wunschzeitvon', 'mc_wunschzeitbis', 'responseby', 'resolveby', 'isescalated', 'createdon', 'modifiedon',
+];
+const toTicket = (r: Row): Ticket => ({
+  id: String(r.incidentid), number: s(r.ticketnumber) ?? '–', title: s(r.title) ?? '(ohne Titel)', description: s(r.description),
+  customer: lookup(r, 'customerid'), contact: lookup(r, 'primarycontactid'), owner: lookup(r, 'ownerid'),
+  priority: n(r.prioritycode) ?? 2, type: n(r.casetypecode), origin: n(r.caseorigincode), state: n(r.statecode) ?? 0, status: n(r.statuscode) ?? 1,
+  subject: lookup(r, 'subjectid'), product: lookup(r, 'productid'), serialNumber: s(r.productserialnumber), asset: lookup(r, 'm365_primarekundenanlage'),
+  workOrderType: lookup(r, 'mc_arbeitsauftragstyp'), incidentType: lookup(r, 'msdyn_incidenttype'), wishFrom: s(r.mc_wunschzeitvon), wishTo: s(r.mc_wunschzeitbis),
+  responseBy: s(r.responseby), resolveBy: s(r.resolveby), escalated: r.isescalated === true, createdOn: String(r.createdon), modifiedOn: String(r.modifiedon),
+});
+
+const WO_COLS = [
+  'msdyn_workorderid', 'msdyn_name', 'msdyn_workordersummary', 'msdyn_systemstatus', '_msdyn_workordertype_value', '_msdyn_serviceaccount_value',
+  '_msdyn_customerasset_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
+];
+const toWorkOrder = (r: Row): WorkOrder => ({
+  id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), systemStatus: n(r.msdyn_systemstatus) ?? 0,
+  statusName: label(r, 'msdyn_systemstatus') ?? '–', type: lookup(r, 'msdyn_workordertype')?.name, account: lookup(r, 'msdyn_serviceaccount'),
+  asset: lookup(r, 'msdyn_customerasset'), createdOn: String(r.createdon), windowStart: s(r.msdyn_timefrompromised), windowEnd: s(r.msdyn_timetopromised),
+});
+
+const ASSET_COLS = [
+  'msdyn_customerassetid', 'msdyn_name', '_msdyn_account_value', '_msdyn_product_value', '_msdyn_customerassetcategory_value', '_msdyn_parentasset_value',
+  '_msdyn_functionallocation_value', 'msdyn_assettag', 'statecode',
+];
+const toAsset = (r: Row): Asset => ({
+  id: String(r.msdyn_customerassetid), name: s(r.msdyn_name) ?? '(ohne Namen)', account: lookup(r, 'msdyn_account'), product: lookup(r, 'msdyn_product')?.name,
+  category: lookup(r, 'msdyn_customerassetcategory')?.name, parent: lookup(r, 'msdyn_parentasset'), location: lookup(r, 'msdyn_functionallocation')?.name,
+  serial: s(r.msdyn_assettag), state: n(r.statecode) ?? 0,
+});
+
+const isTicketRef = (r?: Ref) => (r?.type === 'incident' ? r : undefined);
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'de');
+
+export class DataverseProvider implements DataProvider {
+  readonly demo = false;
+  private user?: Promise<Me>;
+  private ctx: IContext;
+  constructor(ctx: IContext) { this.ctx = ctx; }
+
+  me() {
+    return (this.user ??= (async () => {
+      const u = this.ctx.user;
+      if (u.systemUserId) return { id: u.systemUserId.replace(/[{}]/g, ''), name: u.fullName ?? 'Angemeldet' };
+      if (!u.objectId) throw new Error('Der angemeldete Benutzer konnte nicht ermittelt werden.');
+      const [r] = await list('systemusers', { select: ['systemuserid', 'fullname'], filter: `azureactivedirectoryobjectid eq ${u.objectId}`, top: 1 });
+      if (!r) throw new Error('Für dich gibt es in dieser Umgebung keinen Benutzer.');
+      return { id: String(r.systemuserid), name: String(r.fullname) };
+    })());
+  }
+
+  // ---------- Eingang ----------
+  async inbox(kind: InboxKind): Promise<InboxItem[]> {
+    if (kind === 'email') {
+      const rows = await list('emails', {
+        select: ['activityid', 'subject', 'sender', '_emailsender_value', '_regardingobjectid_value', 'createdon', 'senton', 'statuscode', '_ownerid_value'],
+        filter: 'directioncode eq false', orderBy: ['createdon desc'], top: 100,
+      });
+      return rows.map((r) => {
+        const from = lookup(r, 'emailsender');
+        const about = lookup(r, 'regardingobjectid');
+        return {
+          id: String(r.activityid), kind, title: s(r.subject) ?? '(ohne Betreff)', from: from?.name ?? s(r.sender),
+          customer: from?.type === 'account' || from?.type === 'contact' ? from : about?.type === 'account' || about?.type === 'contact' ? about : undefined,
+          preview: about ? `Bezug: ${about.name}` : undefined, date: String(r.createdon), status: label(r, 'statuscode'), ticket: isTicketRef(about), owner: lookup(r, 'ownerid')?.name,
+        };
+      });
+    }
+    if (kind === 'conversation') {
+      const rows = await list('msdyn_ocliveworkitems', {
+        select: ['activityid', 'subject', 'msdyn_title', 'msdyn_channel', 'statuscode', 'createdon', '_msdyn_customer_value', '_msdyn_issueid_value', '_regardingobjectid_value', '_msdyn_activeagentid_value', 'description'],
+        orderBy: ['createdon desc'], top: 100,
+      });
+      return rows.map((r) => {
+        const customer = lookup(r, 'msdyn_customer');
+        const issue = lookup(r, 'msdyn_issueid');
+        return {
+          id: String(r.activityid), kind, title: s(r.msdyn_title) ?? s(r.subject) ?? '(ohne Titel)', from: customer?.name ?? 'Unbekannter Kontakt', customer,
+          preview: toText(s(r.description)), date: String(r.createdon), channel: label(r, 'msdyn_channel'), status: label(r, 'statuscode'),
+          ticket: issue ? { ...issue, type: 'incident' } : isTicketRef(lookup(r, 'regardingobjectid')), owner: lookup(r, 'msdyn_activeagentid')?.name,
+        };
+      });
+    }
+    const rows = await list('incidents', { select: TICKET_COLS, filter: 'statecode eq 0', orderBy: ['createdon desc'], top: 100 });
+    return rows.map((r) => {
+      const t = toTicket(r);
+      return {
+        id: t.id, kind, title: t.title, from: t.customer?.name, customer: t.customer, preview: toText(t.description), date: t.createdOn,
+        channel: label(r, 'caseorigincode'), status: label(r, 'statuscode'), ticket: { id: t.id, name: t.number }, owner: t.owner?.name,
+      };
+    });
+  }
+
+  async email(id: string): Promise<EmailDetail> {
+    const r = await get('emails', id, { select: ['description', 'sender', 'torecipients', '_emailsender_value', 'attachmentcount'] });
+    const from = lookup(r, 'emailsender')?.name, addr = s(r.sender);
+    return {
+      html: s(r.description) ?? '', from: from && addr && from !== addr ? `${from} <${addr}>` : from ?? addr,
+      to: s(r.torecipients)?.split(';').map((x) => x.trim()).filter(Boolean).join('; '), attachments: n(r.attachmentcount) ?? 0,
+    };
+  }
+
+  async linkToTicket(kind: InboxKind, id: string, ticketId: string) {
+    if (kind === 'email') await update('emails', id, { 'regardingobjectid_incident_email@odata.bind': bind('incidents', ticketId) });
+    if (kind === 'conversation') await update('msdyn_ocliveworkitems', id, { 'regardingobjectid_incident_msdyn_ocliveworkitem@odata.bind': bind('incidents', ticketId) });
+  }
+
+  // ---------- Tickets ----------
+  async tickets(scope: TicketScope, search: string) {
+    const f = [scope === 'closed' ? 'statecode ne 0' : 'statecode eq 0'];
+    if (scope === 'mine') f.push(`_ownerid_value eq ${(await this.me()).id}`);
+    if (scope === 'teams') {
+      // "_owningteam_value ne null" liefert auch Tickets von Benutzern, deshalb über die IDs der eigenen Teams
+      const teams = await list('teams', { select: ['teamid'], filter: `teammembership_association/any(u:u/systemuserid eq ${(await this.me()).id})` });
+      if (!teams.length) return [];
+      f.push(`Microsoft.Dynamics.CRM.In(PropertyName='ownerid',PropertyValues=[${teams.map((t) => `"${String(t.teamid)}"`).join(',')}])`);
+    }
+    if (search) {
+      const q = quote(search);
+      f.push(`(contains(title,'${q}') or contains(ticketnumber,'${q}') or contains(customerid_account/name,'${q}') or contains(customerid_contact/fullname,'${q}'))`);
+    }
+    return (await list('incidents', { select: TICKET_COLS, filter: f.join(' and '), orderBy: ['createdon desc'], top: 250 })).map(toTicket);
+  }
+  async ticket(id: string) { return toTicket(await get('incidents', id, { select: TICKET_COLS })); }
+
+  async createTicket(t: NewTicket) {
+    // Der Schlüssel wird hier vergeben, damit die App nicht davon abhängt, ob das SDK den Datensatz zurückliefert
+    const id = crypto.randomUUID();
+    await create('incidents', {
+      incidentid: id, title: t.title, description: t.description?.slice(0, 2000), prioritycode: t.priority, caseorigincode: t.origin,
+      [t.customer.type === 'contact' ? 'customerid_contact@odata.bind' : 'customerid_account@odata.bind']: bind(t.customer.type === 'contact' ? 'contacts' : 'accounts', t.customer.id),
+      'primarycontactid@odata.bind': bind('contacts', t.contact?.id),
+    });
+    if (t.source) await this.linkToTicket(t.source.kind, t.source.id, id);
+    return id;
+  }
+
+  async updateTicket(id: string, p: TicketPatch) {
+    const rec: Row = {};
+    const map: [keyof TicketPatch, string][] = [
+      ['title', 'title'], ['description', 'description'], ['priority', 'prioritycode'], ['type', 'casetypecode'], ['origin', 'caseorigincode'],
+      ['status', 'statuscode'], ['serialNumber', 'productserialnumber'], ['wishFrom', 'mc_wunschzeitvon'], ['wishTo', 'mc_wunschzeitbis'],
+    ];
+    for (const [k, col] of map) if (k in p) rec[col] = p[k] ?? null;
+    if ('contact' in p) rec['primarycontactid@odata.bind'] = bind('contacts', p.contact?.id) ?? null;
+    if ('workOrderType' in p) rec['mc_Arbeitsauftragstyp@odata.bind'] = bind('msdyn_workordertypes', p.workOrderType?.id) ?? null;
+    if ('incidentType' in p) rec['msdyn_incidenttype@odata.bind'] = bind('msdyn_incidenttypes', p.incidentType?.id) ?? null;
+    if (p.customer) rec[p.customer.type === 'contact' ? 'customerid_contact@odata.bind' : 'customerid_account@odata.bind'] = bind(p.customer.type === 'contact' ? 'contacts' : 'accounts', p.customer.id);
+    await update('incidents', id, rec);
+  }
+  async assignTicket(id: string, to: Ref) { await update('incidents', id, { 'ownerid@odata.bind': bind(to.type === 'team' ? 'teams' : 'systemusers', to.id) }); }
+
+  async resolveTicket(id: string, resolution: string, status: number) {
+    // „Behoben“ darf nur über die Aktion CloseIncident gesetzt werden, nicht per Update
+    await unwrap(client.executeAsync<unknown, void>({
+      dataverseRequest: {
+        action: 'customapi',
+        parameters: {
+          operationName: 'CloseIncident', tableName: 'closeincident',
+          body: { IncidentResolution: { '@odata.type': 'Microsoft.Dynamics.CRM.incidentresolution', subject: resolution, 'incidentid@odata.bind': bind('incidents', id) }, Status: status },
+        },
+      },
+    }));
+  }
+  async cancelTicket(id: string) { await update('incidents', id, { statecode: 2, statuscode: 6 }); }
+  async reopenTicket(id: string) { await update('incidents', id, { statecode: 0, statuscode: 1 }); }
+
+  // ---------- Ticketprozess ----------
+  async process(ticketId: string): Promise<TicketProcess | null> {
+    const found = (await Promise.all(PROCESSES.map(async (c) => {
+      const rows = await list(c.set as SetName, {
+        select: ['businessprocessflowinstanceid', '_activestageid_value', 'statecode', 'modifiedon'], filter: `_${c.incident}_value eq ${ticketId}`, orderBy: ['modifiedon desc'], top: 1,
+      });
+      return rows.map((r) => ({ c, r }));
+    }))).flat().sort((a, b) => Number(a.r.statecode) - Number(b.r.statecode) || String(b.r.modifiedon).localeCompare(String(a.r.modifiedon)));
+    if (!found.length) return null;
+    const { c, r } = found[0];
+    return { instanceId: String(r.businessprocessflowinstanceid), source: c.set, name: c.name, stages: c.stages, activeStageId: String(r._activestageid_value), finished: r.statecode === 1 };
+  }
+  async startProcess(ticketId: string) {
+    const c = PROCESSES[0];
+    await create(c.set as SetName, {
+      [`${c.incident}@odata.bind`]: bind('incidents', ticketId), 'activestageid@odata.bind': bind('processstages', c.stages[0].id),
+      'processid@odata.bind': bind('workflows', c.processId), traversedpath: c.stages[0].id,
+    });
+  }
+  async setStage(ticketId: string, p: TicketProcess, stageId: string) {
+    const i = p.stages.findIndex((x) => x.id === stageId);
+    const rec: Row = { 'activestageid@odata.bind': bind('processstages', stageId), traversedpath: p.stages.slice(0, i + 1).map((x) => x.id).join(',') };
+    if (p.stages[i].onWorkOrder) {
+      const [wo] = await this.workOrders(ticketId);
+      if (!wo) throw new Error('Diese Phase gehört zum Arbeitsauftrag. Bitte zuerst einen Arbeitsauftrag erstellen.');
+      rec['bpf_msdyn_workorderid@odata.bind'] = bind('msdyn_workorders', wo.id);
+    }
+    await update(p.source as SetName, p.instanceId, rec);
+  }
+  async finishProcess(p: TicketProcess) { await update(p.source as SetName, p.instanceId, { statecode: 1, statuscode: 2 }); }
+
+  // ---------- Aktivitäten ----------
+  async timeline(ticketId: string): Promise<TimelineItem[]> {
+    const [acts, notes] = await Promise.all([
+      list('activitypointers', {
+        select: ['activityid', 'activitytypecode', 'subject', 'description', 'scheduledend', 'actualend', 'createdon', 'statecode', '_ownerid_value'],
+        filter: `_regardingobjectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 200,
+      }),
+      list('annotations', {
+        select: ['annotationid', 'subject', 'notetext', 'filename', 'createdon', '_createdby_value'], filter: `_objectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 100,
+      }),
+    ]);
+    const items: TimelineItem[] = acts.map((r) => ({
+      id: String(r.activityid), type: String(r.activitytypecode), typeLabel: label(r, 'activitytypecode') ?? 'Aktivität', title: s(r.subject) ?? '(ohne Betreff)',
+      text: toText(s(r.description)), date: String(r.createdon), due: s(r.scheduledend), by: lookup(r, 'ownerid')?.name,
+      state: r.statecode === 1 ? 'erledigt' : r.statecode === 2 ? 'abgebrochen' : 'offen',
+    }));
+    items.push(...notes.map((r): TimelineItem => ({
+      id: String(r.annotationid), type: 'note', typeLabel: 'Notiz', title: s(r.subject) ?? 'Notiz', text: toText(s(r.notetext)), date: String(r.createdon),
+      by: lookup(r, 'createdby')?.name, state: 'erledigt', fileName: s(r.filename),
+    })));
+    return items.sort((a, b) => b.date.localeCompare(a.date));
+  }
+  async addActivity(ticketId: string, a: NewActivity) {
+    const ticket = bind('incidents', ticketId);
+    if (a.kind === 'note') await create('annotations', { subject: a.title, notetext: a.text, 'objectid_incident@odata.bind': ticket });
+    if (a.kind === 'task') await create('tasks', { subject: a.title, description: a.text, scheduledend: a.due, 'regardingobjectid_incident_task@odata.bind': ticket });
+    if (a.kind === 'phonecall') {
+      const activityid = crypto.randomUUID();
+      await create('phonecalls', { activityid, subject: a.title, description: a.text, directioncode: true, 'regardingobjectid_incident_phonecall@odata.bind': ticket });
+      await update('phonecalls', activityid, { statecode: 1, statuscode: 2 });
+    }
+  }
+  async completeActivity(i: TimelineItem) {
+    if (i.type === 'task') await update('tasks', i.id, { statecode: 1, statuscode: 5 });
+    if (i.type === 'phonecall') await update('phonecalls', i.id, { statecode: 1, statuscode: 2 });
+  }
+
+  // ---------- Suche ----------
+  async searchAssignees(q: string): Promise<Ref[]> {
+    const c = quote(q);
+    const [users, teams] = await Promise.all([
+      list('systemusers', { select: ['systemuserid', 'fullname'], filter: `isdisabled eq false and accessmode eq 0 and applicationid eq null${q ? ` and contains(fullname,'${c}')` : ''}`, orderBy: ['fullname asc'], top: 25 }),
+      list('teams', { select: ['teamid', 'name'], filter: `teamtype eq 0${q ? ` and contains(name,'${c}')` : ''}`, orderBy: ['name asc'], top: 10 }),
+    ]);
+    return [
+      ...users.map((r) => ({ id: String(r.systemuserid), name: String(r.fullname), type: 'systemuser' })),
+      ...teams.map((r) => ({ id: String(r.teamid), name: String(r.name), type: 'team' })),
+    ];
+  }
+  async searchCustomers(q: string) { return (await Promise.all([this.searchAccounts(q), this.searchContacts(q)])).flat(); }
+  async searchAccounts(q: string): Promise<Ref[]> {
+    const rows = await list('accounts', { select: ['accountid', 'name'], filter: `statecode eq 0${q ? ` and contains(name,'${quote(q)}')` : ''}`, orderBy: ['name asc'], top: 20 });
+    return rows.map((r) => ({ id: String(r.accountid), name: s(r.name) ?? '(ohne Namen)', type: 'account' }));
+  }
+  async searchContacts(q: string, accountId?: string): Promise<Ref[]> {
+    const f = ['statecode eq 0'];
+    if (accountId) f.push(`_parentcustomerid_value eq ${accountId}`);
+    if (q) f.push(`contains(fullname,'${quote(q)}')`);
+    const rows = await list('contacts', { select: ['contactid', 'fullname'], filter: f.join(' and '), orderBy: ['fullname asc'], top: 20 });
+    return rows.map((r) => ({ id: String(r.contactid), name: s(r.fullname) ?? '(ohne Namen)', type: 'contact' }));
+  }
+  async accountOf(c?: Ref) {
+    if (c?.type !== 'contact') return c;
+    const parent = lookup(await get('contacts', c.id, { select: ['_parentcustomerid_value'] }), 'parentcustomerid');
+    return parent?.type === 'account' ? parent : undefined;
+  }
+
+  // ---------- Kundenanlagen ----------
+  async assets(accountId: string | undefined, q: string) {
+    const f = ['statecode eq 0'];
+    if (accountId) f.push(`_msdyn_account_value eq ${accountId}`);
+    if (q) f.push(`(contains(msdyn_name,'${quote(q)}') or contains(msdyn_assettag,'${quote(q)}'))`);
+    return (await list('msdyn_customerassets', { select: ASSET_COLS, filter: f.join(' and '), orderBy: ['msdyn_name asc'], top: 50 })).map(toAsset);
+  }
+  async asset(id: string) { return toAsset(await get('msdyn_customerassets', id, { select: ASSET_COLS })); }
+  async relatedAssets(ticketId: string): Promise<Ref[]> {
+    const r = await get('incidents', ticketId, { select: ['incidentid'], expand: ['msdyn_incident_msdyn_customerasset($select=msdyn_customerassetid,msdyn_name)'] });
+    return ((r.msdyn_incident_msdyn_customerasset as Row[] | undefined) ?? []).map((a) => ({ id: String(a.msdyn_customerassetid), name: String(a.msdyn_name) }));
+  }
+  async assetHistory(id: string): Promise<AssetHistory> {
+    const [cases, wos] = await Promise.all([
+      list('incidents', { select: ['incidentid', 'ticketnumber', 'title', 'createdon', 'statuscode'], filter: `_m365_primarekundenanlage_value eq ${id}`, orderBy: ['createdon desc'], top: 25 }),
+      list('msdyn_workorders', { select: WO_COLS, filter: `_msdyn_customerasset_value eq ${id}`, orderBy: ['createdon desc'], top: 25 }),
+    ]);
+    return {
+      tickets: cases.map((r) => ({ id: String(r.incidentid), number: s(r.ticketnumber) ?? '–', title: s(r.title) ?? '–', date: String(r.createdon), status: label(r, 'statuscode') ?? '–' })),
+      workOrders: wos.map(toWorkOrder),
+    };
+  }
+  async setAsset(ticketId: string, a: Ref | null) { await update('incidents', ticketId, { 'm365_PrimareKundenanlage@odata.bind': bind('msdyn_customerassets', a?.id) ?? null }); }
+
+  // ---------- Arbeitsaufträge ----------
+  async workOrderOptions(): Promise<WorkOrderOptions> {
+    const [types, inc, prio, lists] = await Promise.all([
+      list('msdyn_workordertypes', { select: ['msdyn_workordertypeid', 'msdyn_name', '_msdyn_pricelist_value'], filter: 'statecode eq 0', top: 100 }),
+      list('msdyn_incidenttypes', { select: ['msdyn_incidenttypeid', 'msdyn_name', 'msdyn_estimatedduration'], filter: 'statecode eq 0', top: 200 }),
+      list('msdyn_priorities', { select: ['msdyn_priorityid', 'msdyn_name'], filter: 'statecode eq 0', top: 50 }),
+      list('pricelevels', { select: ['pricelevelid', 'name'], filter: 'statecode eq 0', top: 100 }),
+    ]);
+    return {
+      types: types.map((r) => ({ id: String(r.msdyn_workordertypeid), name: String(r.msdyn_name), priceList: lookup(r, 'msdyn_pricelist') })).sort(byName),
+      incidentTypes: inc.map((r) => ({ id: String(r.msdyn_incidenttypeid), name: String(r.msdyn_name), duration: n(r.msdyn_estimatedduration) })).sort(byName),
+      priorities: prio.map((r) => ({ id: String(r.msdyn_priorityid), name: String(r.msdyn_name) })).sort(byName),
+      priceLists: lists.map((r) => ({ id: String(r.pricelevelid), name: String(r.name) })).sort(byName),
+    };
+  }
+  async workOrders(ticketId: string) {
+    return (await list('msdyn_workorders', { select: WO_COLS, filter: `_msdyn_servicerequest_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 50 })).map(toWorkOrder);
+  }
+  async createWorkOrder(w: NewWorkOrder) {
+    const a = await get('accounts', w.account.id, {
+      select: ['address1_name', 'address1_line1', 'address1_line2', 'address1_line3', 'address1_city', 'address1_postalcode', 'address1_stateorprovince', 'address1_country',
+        'address1_latitude', 'address1_longitude', 'msdyn_taxexempt', '_msdyn_billingaccount_value', '_msdyn_serviceterritory_value'],
+    });
+    const id = crypto.randomUUID();
+    await create('msdyn_workorders', {
+      msdyn_workorderid: id, msdyn_systemstatus: WO.unscheduled, msdyn_taxable: a.msdyn_taxexempt !== true,
+      msdyn_workordersummary: w.summary, msdyn_instructions: w.instructions, msdyn_timefrompromised: w.windowStart, msdyn_timetopromised: w.windowEnd,
+      msdyn_primaryincidentestimatedduration: w.incidentType ? w.duration : undefined,
+      'msdyn_servicerequest@odata.bind': bind('incidents', w.ticketId),
+      'msdyn_serviceaccount@odata.bind': bind('accounts', w.account.id),
+      'msdyn_billingaccount@odata.bind': bind('accounts', lookup(a, 'msdyn_billingaccount')?.id ?? w.account.id),
+      'msdyn_serviceterritory@odata.bind': bind('territories', lookup(a, 'msdyn_serviceterritory')?.id),
+      'msdyn_workordertype@odata.bind': bind('msdyn_workordertypes', w.type.id),
+      'msdyn_pricelist@odata.bind': bind('pricelevels', w.priceList?.id),
+      'msdyn_primaryincidenttype@odata.bind': bind('msdyn_incidenttypes', w.incidentType?.id),
+      'msdyn_priority@odata.bind': bind('msdyn_priorities', w.priority?.id),
+      'msdyn_customerasset@odata.bind': bind('msdyn_customerassets', w.asset?.id),
+      'msdyn_reportedbycontact@odata.bind': bind('contacts', w.contact?.id),
+      // Einsatzadresse: Field Service füllt sie nur im Standardformular vor, deshalb hier von der Firma übernehmen
+      msdyn_addressname: a.address1_name ?? undefined, msdyn_address1: a.address1_line1 ?? undefined, msdyn_address2: a.address1_line2 ?? undefined, msdyn_address3: a.address1_line3 ?? undefined,
+      msdyn_city: a.address1_city ?? undefined, msdyn_postalcode: a.address1_postalcode ?? undefined, msdyn_stateorprovince: a.address1_stateorprovince ?? undefined,
+      msdyn_country: a.address1_country ?? undefined, msdyn_latitude: a.address1_latitude ?? undefined, msdyn_longitude: a.address1_longitude ?? undefined,
+    });
+    // Den Bedarf legt Field Service an. Ohne Vorfalltyp übernimmt er die gewünschte Dauer nicht, daher hier nachtragen.
+    if (!w.incidentType) {
+      const reqs = await list('msdyn_resourcerequirements', { select: ['msdyn_resourcerequirementid', 'msdyn_duration'], filter: `_msdyn_workorder_value eq ${id}`, top: 5 }).catch(() => []);
+      if (reqs.length === 1 && n(reqs[0].msdyn_duration) !== w.duration) {
+        await update('msdyn_resourcerequirements', String(reqs[0].msdyn_resourcerequirementid), { msdyn_duration: w.duration }).catch(() => undefined);
+      }
+    }
+    return toWorkOrder(await get('msdyn_workorders', id, { select: WO_COLS }));
+  }
+
+  // ---------- Plantafel ----------
+  async resources(): Promise<Resource[]> {
+    const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
+    return rows.map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
+  }
+  private statuses?: Promise<BookingStatus[]>;
+  bookingStatuses() {
+    // Nur Status mit Field-Service-Zuordnung, sonst stimmt der Status des Arbeitsauftrags nicht mehr
+    return (this.statuses ??= list('bookingstatuses', { select: ['bookingstatusid', 'name', 'msdyn_fieldservicestatus'], filter: 'statecode eq 0 and msdyn_fieldservicestatus ne null', top: 100 })
+      .then((rows) => rows.map((r) => ({ id: String(r.bookingstatusid), name: String(r.name), phase: Number(r.msdyn_fieldservicestatus) })).sort((a, b) => a.phase - b.phase))
+      .catch((e) => { this.statuses = undefined; throw e; }));
+  }
+  async bookings(from: string, to: string): Promise<Booking[]> {
+    const rows = await list('bookableresourcebookings', {
+      select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', '_resource_value', '_bookingstatus_value'],
+      expand: ['BookingStatus($select=status,msdyn_fieldservicestatus)', 'msdyn_workorder($select=msdyn_workorderid,msdyn_name,msdyn_city,_msdyn_serviceaccount_value)'],
+      filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 1000,
+    });
+    return rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3).map((r) => {
+      const wo = r.msdyn_workorder as Row | null;
+      const status = lookup(r, 'bookingstatus');
+      return {
+        id: String(r.bookableresourcebookingid), name: s(r.name) ?? '–', resourceId: String(r._resource_value), start: String(r.starttime), end: String(r.endtime),
+        statusId: status?.id, statusName: status?.name, phase: n((r.BookingStatus as Row | null)?.msdyn_fieldservicestatus) ?? PHASE.scheduled, travel: n(r.msdyn_estimatedtravelduration),
+        workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, account: wo ? lookup(wo, 'msdyn_serviceaccount')?.name : undefined, city: wo ? s(wo.msdyn_city) : undefined,
+      };
+    });
+  }
+  async bookingDate(workOrderId: string) {
+    const [r] = await list('bookableresourcebookings', { select: ['starttime'], filter: `_msdyn_workorder_value eq ${workOrderId} and statecode eq 0`, orderBy: ['starttime desc'], top: 1 });
+    return r && String(r.starttime);
+  }
+  async requirements(): Promise<Requirement[]> {
+    const rows = await list('msdyn_resourcerequirements', {
+      select: ['msdyn_resourcerequirementid', 'msdyn_name', 'msdyn_duration', 'msdyn_remainingduration', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'msdyn_fromdate', 'msdyn_todate', '_msdyn_priority_value', 'createdon'],
+      expand: ['msdyn_WorkOrder($select=msdyn_workorderid,msdyn_name,msdyn_city,msdyn_systemstatus,_msdyn_serviceaccount_value,_msdyn_servicerequest_value)'],
+      filter: `statecode eq 0 and _msdyn_workorder_value ne null and msdyn_Status/msdyn_status eq 690970000 and (msdyn_remainingduration gt 0 or msdyn_WorkOrder/msdyn_systemstatus eq ${WO.unscheduled})`
+        + [WO.completed, WO.posted, WO.canceled].map((x) => ` and msdyn_WorkOrder/msdyn_systemstatus ne ${x}`).join(''),
+      orderBy: ['createdon desc'], top: 200,
+    });
+    return rows.map((r) => {
+      const wo = r.msdyn_WorkOrder as Row;
+      return {
+        id: String(r.msdyn_resourcerequirementid), name: s(r.msdyn_name) ?? '–', duration: n(r.msdyn_remainingduration) || n(r.msdyn_duration) || 60,
+        from: s(r.msdyn_timefrompromised) ?? s(r.msdyn_fromdate), to: s(r.msdyn_timetopromised) ?? s(r.msdyn_todate), workOrder: { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) },
+        account: lookup(wo, 'msdyn_serviceaccount')?.name, city: s(wo.msdyn_city), priority: lookup(r, 'msdyn_priority')?.name, ticketId: s(wo._msdyn_servicerequest_value), createdOn: String(r.createdon),
+      };
+    });
+  }
+  async book(r: Requirement, resourceId: string, start: Date, end: Date) {
+    const status = (await this.bookingStatuses()).find((x) => x.phase === PHASE.scheduled);
+    if (!status) throw new Error('In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
+    await create('bookableresourcebookings', {
+      name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000), bookingtype: 1,
+      'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
+      'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder.id), 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', r.id),
+    });
+  }
+  async moveBooking(b: Booking, resourceId: string, start: Date, end: Date) {
+    const rec: Row = { starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
+    if (resourceId !== b.resourceId) rec['Resource@odata.bind'] = bind('bookableresources', resourceId);
+    await update('bookableresourcebookings', b.id, rec);
+  }
+  async setBookingStatus(b: Booking, statusId: string) { await update('bookableresourcebookings', b.id, { 'BookingStatus@odata.bind': bind('bookingstatuses', statusId) }); }
+}

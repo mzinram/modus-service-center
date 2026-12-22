@@ -1,0 +1,151 @@
+{
+  "version": "1.0",
+  "appId": "d782e145-3ccf-4785-8c14-b697f780e1af",
+  "appDisplayName": "MODUS Service Center",
+  "region": "prod",
+  "appType": "CodeApp",
+  "environmentId": "66b5f2af-c71f-e8df-a92c-7efc82da8e46",
+  "description": "Eingang, Tickets, Kundenanlagen, Arbeitsaufträge und Plantafel",
+  "buildPath": "./dist",
+  "buildEntryPoint": "index.html",
+  "localAppUrl": "http://localhost:3000",
+  "logoPath": "Default",
+  "connectionReferences": {},
+  "databaseReferences": {
+    "default.cds": {
+      "dataSources": {
+        "anfragen": {
+          "entitySetName": "incidents",
+          "logicalName": "incident",
+          "isHidden": false
+        },
+        "e_mail_nachrichten": {
+          "entitySetName": "emails",
+          "logicalName": "email",
+          "isHidden": false
+        },
+        "unterhaltungen": {
+          "entitySetName": "msdyn_ocliveworkitems",
+          "logicalName": "msdyn_ocliveworkitem",
+          "isHidden": false
+        },
+        "aktivit_ten": {
+          "entitySetName": "activitypointers",
+          "logicalName": "activitypointer",
+          "isHidden": false
+        },
+        "notizen": {
+          "entitySetName": "annotations",
+          "logicalName": "annotation",
+          "isHidden": false
+        },
+        "telefonanrufe": {
+          "entitySetName": "phonecalls",
+          "logicalName": "phonecall",
+          "isHidden": false
+        },
+        "aufgaben": {
+          "entitySetName": "tasks",
+          "logicalName": "task",
+          "isHidden": false
+        },
+        "benutzer": {
+          "entitySetName": "systemusers",
+          "logicalName": "systemuser",
+          "isHidden": false
+        },
+        "teams": {
+          "entitySetName": "teams",
+          "logicalName": "team",
+          "isHidden": false
+        },
+        "firmen": {
+          "entitySetName": "accounts",
+          "logicalName": "account",
+          "isHidden": false
+        },
+        "kontakte": {
+          "entitySetName": "contacts",
+          "logicalName": "contact",
+          "isHidden": false
+        },
+        "kundenanlagen": {
+          "entitySetName": "msdyn_customerassets",
+          "logicalName": "msdyn_customerasset",
+          "isHidden": false
+        },
+        "arbeitsauftr_ge": {
+          "entitySetName": "msdyn_workorders",
+          "logicalName": "msdyn_workorder",
+          "isHidden": false
+        },
+        "arbeitsauftragstypen": {
+          "entitySetName": "msdyn_workordertypes",
+          "logicalName": "msdyn_workordertype",
+          "isHidden": false
+        },
+        "vorfalltypen": {
+          "entitySetName": "msdyn_incidenttypes",
+          "logicalName": "msdyn_incidenttype",
+          "isHidden": false
+        },
+        "priorit_ten": {
+          "entitySetName": "msdyn_priorities",
+          "logicalName": "msdyn_priority",
+          "isHidden": false
+        },
+        "preislisten": {
+          "entitySetName": "pricelevels",
+          "logicalName": "pricelevel",
+          "isHidden": false
+        },
+        "ressourcenanforderungen": {
+          "entitySetName": "msdyn_resourcerequirements",
+          "logicalName": "msdyn_resourcerequirement",
+          "isHidden": false
+        },
+        "buchbareressourcen": {
+          "entitySetName": "bookableresources",
+          "logicalName": "bookableresource",
+          "isHidden": false
+        },
+        "buchbareressourcenbuchungen": {
+          "entitySetName": "bookableresourcebookings",
+          "logicalName": "bookableresourcebooking",
+          "isHidden": false
+        },
+        "buchungsstatus": {
+          "entitySetName": "bookingstatuses",
+          "logicalName": "bookingstatus",
+          "isHidden": false
+        },
+        "telefon_zu_anfrage_prozess": {
+          "entitySetName": "phonetocaseprocesses",
+          "logicalName": "phonetocaseprocess",
+          "isHidden": false
+        },
+        "anfrageanarbeitsauftrags_gesch_ftsprozess": {
+          "entitySetName": "msdyn_bpf_989e9b1857e24af18787d5143b67523bs",
+          "logicalName": "msdyn_bpf_989e9b1857e24af18787d5143b67523b",
+          "isHidden": false
+        },
+        "prozessphasen": {
+          "entitySetName": "processstages",
+          "logicalName": "processstage",
+          "isHidden": false
+        },
+        "anfrageabschl_sse": {
+          "entitySetName": "incidentresolutions",
+          "logicalName": "incidentresolution",
+          "isHidden": false
+        },
+        "environment_39a902ba": {
+          "entitySetName": "Environment",
+          "logicalName": "environment_39a902ba",
+          "isHidden": false
+        }
+      },
+      "environmentVariableName": ""
+    }
+  }
+}

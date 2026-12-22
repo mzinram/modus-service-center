@@ -1,0 +1,214 @@
+/*!
+ * Copyright (C) Microsoft Corporation. All rights reserved.
+ * This file is auto-generated. Do not modify it manually.
+ * Changes to this file may be overwritten.
+ */
+
+export const dataSourcesInfo = {
+  "accounts": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "accountid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "activitypointers": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "annotations": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "annotationid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "bookableresourcebookings": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "bookableresourcebookingid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "bookableresources": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "bookableresourceid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "bookingstatuses": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "bookingstatusid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "closeincident": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "",
+    "dataSourceType": "Dataverse",
+    "apis": {
+      "CloseIncident": {
+        "path": "/api/data/v9.2/CloseIncident",
+        "method": "POST",
+        "parameters": [
+          {
+            "name": "IncidentResolution",
+            "in": "body",
+            "required": true,
+            "type": "object"
+          },
+          {
+            "name": "Status",
+            "in": "body",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "responseInfo": {
+          "204": {
+            "type": "void"
+          }
+        }
+      }
+    }
+  },
+  "contacts": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "contactid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "emails": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "incidentresolutions": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "incidents": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "incidentid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_bpf_989e9b1857e24af18787d5143b67523bs": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "businessprocessflowinstanceid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_customerassets": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_customerassetid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_incidenttypes": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_incidenttypeid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_ocliveworkitems": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_priorities": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_priorityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_resourcerequirements": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_resourcerequirementid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_workorders": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_workorderid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_workordertypes": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_workordertypeid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "phonecalls": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "phonetocaseprocesses": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "businessprocessflowinstanceid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "pricelevels": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "pricelevelid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "processstages": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "processstageid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "systemusers": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "systemuserid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "tasks": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "activityid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "teams": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "teamid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  }
+};

@@ -1,0 +1,47 @@
+{
+  "name": "CloseIncident",
+  "title": "CloseIncident",
+  "type": "Microsoft.PowerApps/dataverseOperation",
+  "x-ms-dataverse-binding-type": "unbound",
+  "properties": {
+    "displayName": "CloseIncident",
+    "swagger": {
+      "swagger": "2.0",
+      "info": {
+        "title": "CloseIncident",
+        "version": "1.0"
+      },
+      "basePath": "/api/data/v9.2",
+      "paths": {
+        "/CloseIncident": {
+          "post": {
+            "operationId": "CloseIncident",
+            "parameters": [
+              {
+                "name": "IncidentResolution",
+                "in": "body",
+                "required": true,
+                "type": "object",
+                "x-ms-dataverse-type": "LookupType",
+                "x-ms-csdl-type": "mscrm.incidentresolution"
+              },
+              {
+                "name": "Status",
+                "in": "body",
+                "required": true,
+                "type": "number",
+                "x-ms-dataverse-type": "IntegerType",
+                "x-ms-csdl-type": "Edm.Int32"
+              }
+            ],
+            "responses": {
+              "204": {
+                "description": "No Content"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

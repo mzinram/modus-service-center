@@ -1,0 +1,50 @@
+/** Beschriftungen und Optionswerte, abgeglichen mit den Metadaten von MODUS Presales. */
+export const APP_NAME = 'Service Center';
+
+export const PRIORITY: Record<number, string> = { 1: 'Hoch', 2: 'Normal', 3: 'Niedrig' };
+export const CASE_TYPE: Record<number, string> = { 1: 'Frage', 2: 'Problem', 3: 'Anforderung' };
+export const ORIGIN: Record<number, string> = {
+  1: 'Telefon', 2: 'E-Mail', 3: 'Internet', 2483: 'Facebook', 3986: 'Twitter', 700610000: 'IoT', 534020001: 'Vertrag',
+};
+export const ACTIVE_STATUS: Record<number, string> = { 1: 'In Bearbeitung', 2: 'Zurückgestellt', 3: 'Warten auf Details', 4: 'Recherchieren' };
+export const STATUS: Record<number, string> = {
+  ...ACTIVE_STATUS, 5: 'Problem behoben', 6: 'Storniert', 1000: 'Bereitgestellte Informationen', 2000: 'Zusammengeführt',
+};
+export const RESOLVE_STATUS: Record<number, string> = { 5: 'Problem behoben', 1000: 'Bereitgestellte Informationen' };
+
+/** Systemstatus des Arbeitsauftrags; MODUS Presales hat zusätzlich eigene Werte, z. B. „Warten“ (279870001) */
+export const WO = { unscheduled: 690970000, completed: 690970003, posted: 690970004, canceled: 690970005 } as const;
+export const PHASE = { scheduled: 690970000, traveling: 690970001, onBreak: 690970002, inProgress: 690970003, completed: 690970004, canceled: 690970005 } as const;
+export const PHASE_LABEL: Record<number, string> = {
+  690970000: 'Geplant', 690970001: 'Anfahrt', 690970002: 'Pause', 690970003: 'In Arbeit', 690970004: 'Abgeschlossen', 690970005: 'Storniert',
+};
+
+/** Sichtbarer Arbeitstag der Plantafel und Raster beim Ziehen */
+export const BOARD = { startHour: 6, endHour: 20, snapMinutes: 15, defaultDuration: 60 };
+
+export interface ProcessConfig { set: string; incident: string; name: string; processId: string; stages: { id: string; name: string; onWorkOrder?: boolean }[] }
+/**
+ * Geschäftsprozessflüsse auf der Anfrage in MODUS Presales. Die Reihenfolge der Phasen steht nur in der
+ * Prozessdefinition (workflow.clientdata), deshalb ist sie hier hinterlegt. Der erste Eintrag ist der Standard.
+ */
+export const PROCESSES: ProcessConfig[] = [
+  {
+    set: 'phonetocaseprocesses', incident: 'incidentid', name: 'Telefon-zu-Anfrage-Prozess', processId: '0ffbcde4-61c1-4355-aa89-aa1d7b2b8792',
+    stages: [
+      { id: '15322a8f-67b8-47fb-8763-13a28686c29d', name: 'Identifizieren' },
+      { id: '92a6721b-d465-4d36-aef7-e8822d7a5a6a', name: 'Recherchieren' },
+      { id: '356ecd08-43c3-4585-ae94-6053984bc0a9', name: 'Abschließen' },
+    ],
+  },
+  {
+    set: 'msdyn_bpf_989e9b1857e24af18787d5143b67523bs', incident: 'bpf_incidentid', name: 'Anfrage-an-Arbeitsauftrag-Prozess', processId: '989e9b18-57e2-4af1-8787-d5143b67523b',
+    stages: [
+      { id: 'c02b68da-ca4d-4d12-8da9-7de4684b8e13', name: 'Identifizieren' },
+      { id: '2d827664-559a-4937-beb1-52b3f836b967', name: 'Recherchieren' },
+      { id: '33b294ec-e49c-46d6-a08c-976adda6b692', name: 'Abschließen' },
+      { id: 'f38f738a-a7a5-4acd-8907-e05739d5e38c', name: 'Arbeitsauftrag', onWorkOrder: true },
+      { id: 'f3e0cd24-0346-466c-984d-7b40c8483c7e', name: 'Einplanen', onWorkOrder: true },
+      { id: '01ed2fa2-cc32-4eef-8c97-1a9d4a3be5fb', name: 'Auftrag schließen', onWorkOrder: true },
+    ],
+  },
+];
