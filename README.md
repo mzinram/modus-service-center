@@ -1,17 +1,17 @@
 # MODUS Service Center
 
-Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel auf einer einzigen durchgehenden Seite. Alle Daten liegen in Dataverse, die App bringt keine eigenen Tabellen mit.
+Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel. Vom Start aus klickt man sich durch die Funktionen, es ist immer nur eine Ansicht zu sehen. Alle Daten liegen in Dataverse, die App bringt keine eigenen Tabellen mit.
 
 ## Funktionen
 
 | Bereich | Inhalt |
 | --- | --- |
 | Start | Einstieg mit Ticketsuche, den dringendsten eigenen Tickets und den Bereichen als Menü mit ihren Zahlen. |
-| Eingang | Empfangene E-Mails, neue Anfragen und Unterhaltungen in einer Liste. Aus jedem Eingang ein Ticket erstellen oder ihn mit einem vorhandenen verknüpfen. |
-| Tickets | Karten für „Bei mir“, „Alle offenen“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
-| Ticket | Öffnet als Ebene über der Seite. Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
+| Eingang | Empfangene E-Mails, neue Anfragen und Unterhaltungen als Karten je Kanal oder als Liste. Aus jedem Eingang ein Ticket erstellen oder ihn mit einem vorhandenen verknüpfen. |
+| Tickets | Als Karten oder Liste: „Bei mir“, „Alle offenen“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
+| Ticket | Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
 | Kundenanlage | Anlage anheften, wechseln oder entfernen. Details und Historie ansehen. |
-| Aufträge | Alle offenen Arbeitsaufträge nach Stand, auch ohne Ticket. Neue entstehen aus dem Ticket und lassen sich direkt einplanen. |
+| Aufträge | Alle offenen Arbeitsaufträge, auch ohne Ticket, als Karten nach Stand oder als Liste. Neue entstehen aus dem Ticket und lassen sich direkt einplanen. |
 | Plantafel | Tages- und Wochenansicht. Offene Bedarfe per Drag-and-drop einplanen, Buchungen verschieben, in der Dauer ändern oder stornieren. |
 
 ## Entwicklung
@@ -41,9 +41,9 @@ npx pa app push
 
 | Pfad | Zweck |
 | --- | --- |
-| `src/App.tsx` | Kopfleiste mit Menü und Reihenfolge der Bereiche |
+| `src/App.tsx` | Kopfleiste und Weg durch die Ansichten |
 | `src/sections` | Start, Eingang, Tickets, Aufträge, Plantafel |
-| `src/TicketView.tsx` | Ticket als Ebene über der Seite |
+| `src/TicketView.tsx` | Ein Ticket |
 | `src/components` | Dialoge und Anlagenkarte |
 | `src/data/provider.ts` | Schnittstelle zwischen Oberfläche und Daten |
 | `src/data/dataverse.ts` | Alle Abfragen und Schreibzugriffe in Dataverse |

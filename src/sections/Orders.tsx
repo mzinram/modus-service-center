@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { CalendarLtrRegular, SearchRegular, TicketDiagonalRegular } from '@fluentui/react-icons';
-import { useApp, useLoad } from '../app-context';
+import { useApp, useLoad, useView } from '../app-context';
 import { WO } from '../config';
 import { fmtDateTime, fmtRelative } from '../format';
 import type { WorkOrder } from '../types';
-import { Dialog, Failed, Loading, MoreButton } from '../ui';
+import { Dialog, Empty, Failed, Loading, MoreButton, Table, ViewToggle, type Column } from '../ui';
 
 const LANES: { title: string; empty: string; match: (w: WorkOrder) => boolean }[] = [
   { title: 'Einzuplanen', empty: 'Alles hat einen Termin.', match: (w) => w.systemStatus === WO.unscheduled },
@@ -12,7 +12,20 @@ const LANES: { title: string; empty: string; match: (w: WorkOrder) => boolean }[
   { title: 'In Arbeit oder wartend', empty: 'Gerade ist nichts in Arbeit.', match: (w) => w.systemStatus !== WO.unscheduled && w.systemStatus !== WO.scheduled },
 ];
 
+const COLS: Column<WorkOrder>[] = [
+  { label: 'Auftrag', w: 8, cell: (w) => w.number },
+  { label: 'Firma', w: 18, cell: (w) => w.account?.name ?? '–' },
+  { label: 'Kurzbeschreibung', w: 20, cell: (w) => w.summary ?? '–' },
+  { label: 'Art', w: 9, cell: (w) => w.type ?? '–' },
+  { label: 'Status', w: 11, cell: (w) => <span className={`tag ${w.systemStatus === WO.unscheduled ? 'tag-amber' : 'tag-blue'}`}>{w.statusName}</span> },
+  { label: 'Kundenanlage', w: 14, cell: (w) => w.asset?.name ?? '–' },
+  { label: 'Ticket', w: 11, cell: (w) => w.ticket?.name ?? '–' },
+  { label: 'Erstellt', w: 9, cell: (w) => fmtRelative(w.createdOn) },
+];
+
 export function Orders() {
+  const [view, setView] = useView('orders');
+  const [max, setMax] = useState(25);
   const { data } = useApp();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<WorkOrder>();
@@ -23,9 +36,17 @@ export function Orders() {
       <header className="band-head">
         <h2 id="orders-h">Aufträge</h2>
         <div className="search"><SearchRegular /><input type="search" aria-label="Aufträge durchsuchen" placeholder="Nummer, Firma oder Anlage" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <ViewToggle view={view} onChange={setView} />
       </header>
       {r.error && <Failed text={r.error} retry={r.reload} />}
-      <div className="lanes">{LANES.map((l) => <Lane key={l.title} {...l} rows={rows?.filter(l.match)} loading={r.loading} onOpen={setOpen} />)}</div>
+      {view === 'cards'
+        ? <div className="lanes">{LANES.map((l) => <Lane key={l.title} {...l} rows={rows?.filter(l.match)} loading={r.loading} onOpen={setOpen} />)}</div>
+        : <>
+          {r.loading && <Loading rows={6} />}
+          {rows?.length === 0 && <Empty title="Keine Aufträge gefunden" />}
+          {!!rows?.length && <Table rows={rows.slice(0, max)} cols={COLS} id={(w) => w.id} onOpen={setOpen} />}
+          <MoreButton total={rows?.length ?? 0} shown={max} onMore={() => setMax(max + 50)} />
+        </>}
       {open && <OrderDialog w={open} onClose={() => setOpen(undefined)} />}
     </section>
   );

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
-  ArrowLeftRegular, CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, CheckmarkRegular, ClipboardTaskRegular, DocumentRegular, EditRegular,
+  CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, CheckmarkRegular, ClipboardTaskRegular, DocumentRegular, EditRegular,
   MailRegular, NoteRegular, PersonSwapRegular, WarningRegular, WrenchRegular,
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
@@ -12,43 +12,31 @@ import { AssignDialog, ResolveDialog } from './components/TicketDialogs';
 import { AssetCard } from './components/AssetCard';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
-/** Ein Ticket liegt als eigene Ebene über der Seite. Beim Schließen steht die Seite wieder dort, wo sie war. */
-export function TicketView({ id, onClose }: { id: string; onClose: () => void }) {
+export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
   const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'edit'>();
-  const r = useLoad(() => data.ticket(id), id);
-  const lines = useLoad(() => data.timeline(id), id);
-  const wos = useLoad(() => data.workOrders(id), id);
-  const root = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; });
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) onCloseRef.current(); };
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('keydown', esc); setTimeout(() => before?.focus({ preventScroll: true })); };
-  }, []);
+  const r = useLoad(() => data.ticket(id), id, true);
+  const lines = useLoad(() => data.timeline(id), id, true);
+  const wos = useLoad(() => data.workOrders(id), id, true);
 
   const t = r.data;
   const active = t?.state === 0;
   const close = () => setDialog(undefined);
   return (
-    <div className="sheet-page" role="dialog" aria-modal="true" aria-label={t ? `Ticket ${t.number}` : 'Ticket'} tabIndex={-1} ref={root}>
+    <article className="case" aria-label={t ? `Ticket ${t.number}` : 'Ticket'}>
       <header className="case-head">
-        <div className="case-top">
-          <button className="btn ghosty" onClick={onClose}><ArrowLeftRegular />Zurück</button>
-          {t && <div className="actions">
+        {t && <div className="case-top">
+          <p>{t.customer?.name ?? 'Ohne Kunde'}{t.contact && t.contact.id !== t.customer?.id && `, ${t.contact.name}`}</p>
+          <div className="actions">
             {active ? <>
               <button className="btn ghosty" onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>
               <button className="btn ghosty" onClick={() => setDialog('workorder')}><WrenchRegular />Arbeitsauftrag erstellen</button>
               <button className="btn light" onClick={() => setDialog('resolve')}><CheckmarkCircleRegular />Ticket lösen</button>
             </> : <button className="btn light" disabled={busy} onClick={async () => { if (await run(() => data.reopenTicket(id), 'Ticket wieder geöffnet')) r.reload(); }}>Wieder öffnen</button>}
-          </div>}
-        </div>
+          </div>
+        </div>}
         {t && <>
-          <p>{t.customer?.name ?? 'Ohne Kunde'}{t.contact && t.contact.id !== t.customer?.id && `, ${t.contact.name}`}</p>
           <h1>{t.title}</h1>
           <p className="case-meta"><span>{t.number}</span><StatusTag t={t} /><Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}
             <span className="owner"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} />{t.owner?.name ?? 'Ohne Besitzer'}</span></p>
@@ -90,7 +78,7 @@ export function TicketView({ id, onClose }: { id: string; onClose: () => void })
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
       {t && dialog === 'resolve' && <ResolveDialog ticket={t} openTasks={lines.data?.filter((x) => x.state === 'offen').length ?? 0} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); wos.reload(); }} />}
-    </div>
+    </article>
   );
 }
 

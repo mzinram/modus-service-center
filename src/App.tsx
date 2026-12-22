@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AddRegular } from '@fluentui/react-icons';
-import { AppContext, errorText, type AppContextValue, type Route, type SectionId } from './app-context';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AddRegular, ArrowLeftRegular } from '@fluentui/react-icons';
+import { AppContext, errorText, type AppContextValue, type Route } from './app-context';
 import { APP_NAME } from './config';
 import { loadProvider } from './data';
 import type { DataProvider } from './data/provider';
@@ -14,15 +14,14 @@ import { Orders } from './sections/Orders';
 import { Board } from './sections/Board';
 import { TicketView } from './TicketView';
 
-const MENU: { id: SectionId; label: string }[] = [
-  { id: 'start', label: 'Start' }, { id: 'inbox', label: 'Eingang' }, { id: 'tickets', label: 'Tickets' }, { id: 'orders', label: 'Aufträge' }, { id: 'board', label: 'Plantafel' },
-];
+const TITLE = { start: 'Start', inbox: 'Eingang', tickets: 'Tickets', orders: 'Aufträge', board: 'Plantafel', ticket: 'Ticket' };
+const keyOf = (r: Route) => (r.to === 'ticket' ? `ticket-${r.id}` : r.to);
 
 export default function App() {
   const [session, setSession] = useState<{ data: DataProvider; me: Me }>();
   const [error, setError] = useState('');
-  const [ticket, setTicket] = useState<string>();
-  const [focus, setFocus] = useState<string>();
+  // Weg durch die App: unten liegt immer der Start, oben die sichtbare Ansicht
+  const [path, setPath] = useState<Route[]>([{ to: 'start' }]);
   const [version, setVersion] = useState(0);
   const [create, setCreate] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'error' }>();
@@ -40,13 +39,12 @@ export default function App() {
 
   const notify = useCallback((text: string, tone: 'ok' | 'error' = 'ok') => setToast({ text, tone }), []);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
-  const go = useCallback((r: Route) => {
-    if (r.to === 'ticket') { setTicket(r.id); return; }
-    setTicket(undefined);
-    if (r.to === 'board') setFocus(r.workOrderId);
-    // Erst nach dem Schließen der Ticketebene springen, vorher ist die Seite gesperrt
-    setTimeout(() => document.getElementById(r.to)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
-  }, []);
+  const go = useCallback((r: Route) => setPath((p) => {
+    // Liegt das Ziel schon auf dem Weg, geht es dorthin zurück statt im Kreis
+    const at = p.findIndex((x) => keyOf(x) === keyOf(r));
+    return at < 0 ? [...p, r] : [...p.slice(0, at), r];
+  }), []);
+  const back = useCallback(() => setPath((p) => (p.length > 1 ? p.slice(0, -1) : p)), []);
   const ctx = useMemo<AppContextValue | null>(() => (session ? { ...session, go, notify, version, refresh } : null), [session, go, notify, version, refresh]);
 
   if (error) return <div className="boot"><Failed text={error} retry={() => location.reload()} /></div>;
@@ -54,45 +52,32 @@ export default function App() {
 
   return (
     <AppContext value={ctx}>
-      <div className="onepage" inert={!!ticket}>
-        <TopBar name={ctx.me.name} go={go} onCreate={() => setCreate(true)} />
-        <main>
-          <Start />
-          <Inbox />
-          <Tickets />
-          <Orders />
-          <Board focusWorkOrder={focus} />
-        </main>
-        {ctx.data.demo && <p className="demo-bar">{APP_NAME} mit Beispieldaten. Es ist keine Umgebung verbunden.</p>}
+      <div className="app">
+        <header className="topbar">
+          <button className="brand" onClick={() => go({ to: 'start' })} aria-label="Zum Start"><img src="./modus-logo.svg" alt="" width={40} height={40} /><strong>{APP_NAME}</strong></button>
+          {path.length > 1 && <button className="btn ghosty" onClick={back} aria-label={`Zurück zu ${TITLE[path[path.length - 2].to]}`}><ArrowLeftRegular />{TITLE[path[path.length - 2].to]}</button>}
+          <button className="btn accent push" onClick={() => setCreate(true)}><AddRegular />Neues Ticket</button>
+          <span title={ctx.me.name}><Avatar name={ctx.me.name} /></span>
+        </header>
+        <main>{path.map((r, i) => (
+          <Screen key={keyOf(r)} shown={i === path.length - 1}>
+            {r.to === 'start' && <><Start />{ctx.data.demo && <p className="demo-bar">{APP_NAME} mit Beispieldaten. Es ist keine Umgebung verbunden.</p>}</>}
+            {r.to === 'inbox' && <Inbox />}
+            {r.to === 'tickets' && <Tickets />}
+            {r.to === 'orders' && <Orders />}
+            {r.to === 'board' && <Board focusWorkOrder={r.workOrderId} />}
+            {r.to === 'ticket' && <TicketView id={r.id} />}
+          </Screen>))}</main>
       </div>
-      {ticket && <TicketView key={ticket} id={ticket} onClose={() => setTicket(undefined)} />}
       {create && <NewTicketDialog onClose={() => setCreate(false)} />}
       {toast && <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>{toast.text}</div>}
     </AppContext>
   );
 }
 
-function TopBar({ name, go, onCreate }: { name: string; go: (r: Route) => void; onCreate: () => void }) {
-  const [active, setActive] = useState<SectionId>('start');
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    // Der Bereich, der die Bildschirmmitte schneidet, ist im Menü markiert
-    const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && setActive(e.target.id as SectionId)), { rootMargin: '-45% 0px -54% 0px' });
-    MENU.forEach((m) => io.observe(document.getElementById(m.id)!));
-    return () => io.disconnect();
-  }, []);
-  useEffect(() => {
-    const b = nav.current?.querySelector<HTMLElement>('[aria-current]');
-    if (b) nav.current!.scrollTo({ left: b.offsetLeft - nav.current!.clientWidth / 2 + b.clientWidth / 2 });
-  }, [active]);
-  return (
-    <header className="topbar">
-      <img src="./modus-logo.svg" alt="MODUS Consult" width={40} height={40} />
-      <nav ref={nav} aria-label="Hauptmenü">
-        {MENU.map((m) => <button key={m.id} aria-current={active === m.id ? 'true' : undefined} onClick={() => go({ to: m.id } as Route)}>{m.label}</button>)}
-      </nav>
-      <button className="btn accent" onClick={onCreate}><AddRegular />Neues Ticket</button>
-      <span title={name}><Avatar name={name} /></span>
-    </header>
-  );
+/** Verdeckte Ansichten bleiben bestehen, damit Filter, Suche und Scrollposition beim Zurückgehen erhalten sind. */
+function Screen({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (shown) ref.current?.focus({ preventScroll: true }); }, [shown]);
+  return <div ref={ref} className={`screen${shown ? '' : ' behind'}`} inert={!shown} tabIndex={-1}>{children}</div>;
 }

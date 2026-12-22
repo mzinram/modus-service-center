@@ -6,7 +6,6 @@ export type Route =
   | { to: 'start' | 'inbox' | 'tickets' | 'orders' }
   | { to: 'board'; workOrderId?: string }
   | { to: 'ticket'; id: string };
-export type SectionId = Exclude<Route['to'], 'ticket'>;
 
 export interface AppContextValue {
   data: DataProvider;
@@ -72,4 +71,13 @@ export function useDebounced(value: string, ms = 300) {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
+}
+
+export type View = 'cards' | 'list';
+/** Karten oder Liste, je Bereich auf diesem Gerät gemerkt. */
+export function useView(area: string) {
+  const key = `msc-view-${area}`;
+  const [view, set] = useState<View>(() => { try { return localStorage.getItem(key) === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
+  const setView = (v: View) => { set(v); try { localStorage.setItem(key, v); } catch { /* ohne Speicher gilt die Wahl nur bis zum Neuladen */ } };
+  return [view, setView] as const;
 }

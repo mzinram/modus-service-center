@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { DismissRegular, SearchRegular } from '@fluentui/react-icons';
+import { AppsListRegular, DismissRegular, GridRegular, SearchRegular } from '@fluentui/react-icons';
 import { PRIORITY, STATUS } from './config';
-import { useDebounced, useLoad } from './app-context';
+import { useDebounced, useLoad, type View } from './app-context';
 import { fmtRelative, initials } from './format';
 import type { Ref, Ticket } from './types';
 
@@ -20,6 +20,25 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
 export const MoreButton = ({ total, shown, onMore }: { total: number; shown: number; onMore: () => void }) => (
   total > shown ? <button className="btn more" onClick={onMore}>Weitere anzeigen ({total - shown})</button> : null
 );
+
+export const ViewToggle = ({ view, onChange }: { view: View; onChange: (v: View) => void }) => (
+  <div className="tabs" role="group" aria-label="Darstellung">
+    <button aria-pressed={view === 'cards'} onClick={() => onChange('cards')}><GridRegular />Karten</button>
+    <button aria-pressed={view === 'list'} onClick={() => onChange('list')}><AppsListRegular />Liste</button>
+  </div>
+);
+
+export interface Column<T> { label: string; /** Breite in Prozent */ w: number; cell: (row: T) => ReactNode }
+/** Listenansicht: die erste Spalte öffnet den Eintrag, ein Klick irgendwo in die Zeile auch. */
+export function Table<T>({ rows, cols, id, onOpen }: { rows: T[]; cols: Column<T>[]; id: (row: T) => string; onOpen: (row: T) => void }) {
+  return (
+    <div className="table-wrap"><table>
+      <thead><tr>{cols.map((c) => <th key={c.label} style={{ width: `${c.w}%` }}>{c.label}</th>)}</tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={id(r)} onClick={() => onOpen(r)}>{cols.map((c, i) => <td key={c.label}>{i === 0 ? <button onClick={(e) => { e.stopPropagation(); onOpen(r); }}>{c.cell(r)}</button> : c.cell(r)}</td>)}</tr>))}</tbody>
+    </table></div>
+  );
+}
 
 export const Avatar = ({ name, team }: { name?: string; team?: boolean }) => <span className={`avatar${team ? ' team' : ''}`} aria-hidden>{initials(name) || '?'}</span>;
 
