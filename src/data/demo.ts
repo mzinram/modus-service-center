@@ -1,6 +1,6 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
@@ -24,7 +24,7 @@ const SITES: Record<string, { address: string; city: string; lat: number; lon: n
   a5: { address: 'Lange Straße 55, 32756 Detmold', city: 'Detmold', lat: 51.9363, lon: 8.8792 }, a6: { address: 'Marktplatz 2, 33378 Rheda-Wiedenbrück', city: 'Rheda-Wiedenbrück', lat: 51.8494, lon: 8.3001 },
 };
 const site = (i: number) => ({ account: ACCOUNTS[i].name, accountId: ACCOUNTS[i].id, ...SITES[ACCOUNTS[i].id] });
-const STAGES = ['Identifizieren', 'Recherchieren', 'Beheben'].map((n, i) => ({ id: `s${i}`, name: n }));
+const STAGES = ['Identifizieren', 'Recherchieren', 'Abschließen'].map((n, i) => ({ id: `s${i}`, name: n }));
 
 const mk = (id: string, n: number, title: string, acc: number, prio: number, status: number, h: number, more: Partial<Ticket> = {}): Ticket => ({
   id, number: `CAS-0${n}-DEMO`, title, customer: ACCOUNTS[acc], contact: CONTACTS[acc], owner: ME, priority: prio, type: 2, origin: 2, state: 0, status,
@@ -140,6 +140,18 @@ export class DemoProvider implements DataProvider {
   async setStage(_t: string, p: TicketProcess, s: string) { this.stage[p.instanceId] = STAGES.findIndex((x) => x.id === s); }
   async finishProcess() { /* im Demo ohne Wirkung */ }
 
+  private checks: (Checklist & { ticketId: string })[] = [];
+  async checklists(id: string) { return copy(this.checks.filter((l) => l.ticketId === id)); }
+  async createChecklist(ticketId: string, stage: ProcessStage, items: CheckItem[]): Promise<Checklist> {
+    const l = { id: uid(), ticketId, stageId: stage.id, items: items.map((x) => ({ ...x, id: uid() })) };
+    this.checks.push(l);
+    return copy(l);
+  }
+  private setChecks(listId: string, all: CheckItem[]) { this.checks.find((l) => l.id === listId)!.items = copy(all); }
+  async saveCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
+  async addCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
+  async removeCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
+
   async timeline(id: string) { return copy(this.lines[id] ?? []); }
   async addActivity(id: string, a: NewActivity) {
     (this.lines[id] ??= []).unshift({
@@ -179,7 +191,10 @@ export class DemoProvider implements DataProvider {
   }
   async workOrders(id: string) { return copy(this.wos.filter((w) => w.ticket?.id === id)); }
   async openWorkOrders() { return copy(this.wos); }
+  async linkWorkOrder(id: string, ticketId: string) { this.wos.find((w) => w.id === id)!.ticket = ref(ticketId, this.t(ticketId).title); }
   async createWorkOrder(n: NewWorkOrder) {
+    // Damit sich die Fehleranzeige ohne Umgebung prüfen lässt
+    if (n.summary === 'Fehler') throw new Error('Der Umsatzsteuercode ist erforderlich.');
     const number = `00${874 + this.wos.length}`;
     const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticket: ref(n.ticketId, this.t(n.ticketId).title) };
     this.wos.unshift(w);

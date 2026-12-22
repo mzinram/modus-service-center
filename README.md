@@ -9,7 +9,7 @@ Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Ti
 | Start | Einstieg mit Ticketsuche, den dringendsten eigenen Tickets und den Bereichen als Menü mit ihren Zahlen. |
 | Eingang | Empfangene E-Mails, neue Anfragen und Unterhaltungen als Karten je Kanal oder als Liste. Aus jedem Eingang ein Ticket erstellen oder ihn mit einem vorhandenen verknüpfen. |
 | Tickets | Als Karten oder Liste: „Bei mir“, „Alle offenen“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
-| Ticket | Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
+| Ticket | Je Prozessphase eine Checkliste zum Abhaken und die passenden Felder zum direkten Bearbeiten, Arbeitsaufträge erstellen oder vorhandene zuordnen, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
 | Kundenanlage | Anlage anheften, wechseln oder entfernen. Details und Historie ansehen. |
 | Aufträge | Alle offenen Arbeitsaufträge, auch ohne Ticket, als Karten nach Stand oder als Liste. Neue entstehen aus dem Ticket und lassen sich direkt einplanen. |
 | Plantafel | Tages- und Wochenansicht. Offene Bedarfe per Drag-and-drop einplanen, Buchungen verschieben, in der Dauer ändern oder stornieren. Vorschläge für freie Termine, Auslastung, Abwesenheiten, Zeitachse mit Zoom und 24 Stunden. |
@@ -56,7 +56,9 @@ npx pa app push
 
 ## Gut zu wissen
 
-- **Prozessphasen** stehen fest in `src/config.ts`. Wird ein Prozess in Dynamics geändert, muss die Liste angepasst werden.
+- **Prozessphasen** stehen fest in `src/config.ts`, ebenso Felder und Checklisten-Vorlage je Phase (`PHASES`). Wird ein Prozess in Dynamics geändert, muss die Liste angepasst werden.
+- **Checklisten** liegen in den Standardtabellen `mc_cl` und `mc_cl_item`. Das Nachschlagefeld `modus_AnfrageId` (Lösung „Besuchsbericht“) verbindet die Liste mit dem Ticket, `mc_target_field` enthält die ID der Prozessphase. Angelegt wird eine Liste erst beim ersten Haken. Geänderte Vorlagen gelten nur für neue Listen. Benutzer brauchen Rechte auf beide Tabellen.
+- **Umsatzsteuercode:** Field Service lehnt steuerpflichtige Arbeitsaufträge ohne Code ab. Die App nimmt den Code der Firma, sonst den einzigen aktiven Code der Umgebung.
 - **Anlage am Ticket** ist das Feld für die primäre Kundenanlage. Weitere über die N:N-Beziehung verknüpfte Anlagen werden nur angezeigt.
 - **Das Ticketfeld `modus_arbeitsauftragerstellen`** setzt die App absichtlich nicht. Es startet einen Workflow, der einen zweiten Arbeitsauftrag anlegen würde.
 - **Die Plantafel** prüft keine Arbeitszeitkalender oder Qualifikationen. Überschneidungen zeigt sie nebeneinander an, bei Abwesenheiten (`msdyn_timeoffrequest`) warnt sie.

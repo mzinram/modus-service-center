@@ -1,5 +1,5 @@
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
 } from '../types';
 
@@ -26,6 +26,15 @@ export interface DataProvider {
   setStage(ticketId: string, p: TicketProcess, stageId: string): Promise<void>;
   finishProcess(p: TicketProcess): Promise<void>;
 
+  /** Gespeicherte Checklisten des Tickets, je Prozessphase höchstens eine */
+  checklists(ticketId: string): Promise<Checklist[]>;
+  /** Legt die Checkliste einer Phase an. Gibt es sie schon, kommt die vorhandene zurück. */
+  createChecklist(ticketId: string, stage: ProcessStage, items: CheckItem[]): Promise<Checklist>;
+  /** `all` ist jeweils der neue Stand der ganzen Liste, aus dem sich ihr Gesamtstatus ergibt */
+  saveCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
+  addCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
+  removeCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
+
   timeline(ticketId: string): Promise<TimelineItem[]>;
   addActivity(ticketId: string, a: NewActivity): Promise<void>;
   completeActivity(item: TimelineItem): Promise<void>;
@@ -49,6 +58,7 @@ export interface DataProvider {
   /** alle noch nicht erledigten Arbeitsaufträge, auch ohne Ticket */
   openWorkOrders(): Promise<WorkOrder[]>;
   createWorkOrder(w: NewWorkOrder): Promise<WorkOrder>;
+  linkWorkOrder(id: string, ticketId: string): Promise<void>;
 
   resources(): Promise<Resource[]>;
   bookingStatuses(): Promise<BookingStatus[]>;

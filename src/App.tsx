@@ -70,9 +70,16 @@ export default function App() {
           </Screen>))}</main>
       </div>
       {create && <NewTicketDialog onClose={() => setCreate(false)} />}
-      {toast && <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>{toast.text}</div>}
+      {toast && <Toast {...toast} />}
     </AppContext>
   );
+}
+
+/** Als Popover liegt die Meldung auch über einem offenen Dialog, sonst bliebe ein Fehler beim Speichern unsichtbar. */
+function Toast({ text, tone }: { text: string; tone: 'ok' | 'error' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = ref.current!; el.showPopover(); return () => { if (el.isConnected) el.hidePopover(); }; }, [text, tone]);
+  return <div ref={ref} popover="manual" className={`toast ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{text}</div>;
 }
 
 /** Verdeckte Ansichten bleiben bestehen, damit Filter, Suche und Scrollposition beim Zurückgehen erhalten sind. */

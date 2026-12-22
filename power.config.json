@@ -168,6 +168,21 @@
           "entitySetName": "msdyn_timeoffrequests",
           "logicalName": "msdyn_timeoffrequest",
           "isHidden": false
+        },
+        "checklisten": {
+          "entitySetName": "mc_cls",
+          "logicalName": "mc_cl",
+          "isHidden": false
+        },
+        "checklisten_elemente": {
+          "entitySetName": "mc_cl_items",
+          "logicalName": "mc_cl_item",
+          "isHidden": false
+        },
+        "steuercodes": {
+          "entitySetName": "msdyn_taxcodes",
+          "logicalName": "msdyn_taxcode",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

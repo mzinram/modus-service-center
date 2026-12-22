@@ -85,6 +85,10 @@ export interface TicketProcess {
   finished: boolean;
 }
 
+export interface CheckItem { id: string; no: number; name: string; required: boolean; done: boolean; comment?: string }
+/** Checkliste einer Prozessphase; ohne `id` ist sie noch eine Vorlage */
+export interface Checklist { id?: string; stageId: string; items: CheckItem[] }
+
 export type ActivityKind = 'note' | 'phonecall' | 'task';
 export interface TimelineItem {
   id: string;

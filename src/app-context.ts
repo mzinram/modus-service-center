@@ -46,11 +46,13 @@ export function useLoad<T>(load: () => Promise<T>, key: string, live = false) {
 export function useAction() {
   const { notify, refresh } = useApp();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
   const lock = useRef(false);
   const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     if (lock.current) return false;
     lock.current = true;
     setBusy(true);
+    setError(undefined);
     try {
       await fn();
       refresh();
@@ -58,13 +60,14 @@ export function useAction() {
       return true;
     } catch (e) {
       notify(errorText(e), 'error');
+      setError(errorText(e));
       return false;
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }, [notify, refresh]);
-  return { busy, run };
+  return { busy, run, error };
 }
 
 export function useDebounced(value: string, ms = 300) {

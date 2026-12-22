@@ -120,6 +120,20 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "mc_cl_items": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "mc_cl_itemid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "mc_cls": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "mc_clid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "modus_tours": {
     "tableId": "",
     "version": "",
@@ -173,6 +187,13 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "msdyn_resourcerequirementid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "msdyn_taxcodes": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_taxcodeid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },

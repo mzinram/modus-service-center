@@ -1,9 +1,9 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO } from '../config';
+import { CHECK, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO } from '../config';
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, Ref,
+  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
@@ -275,6 +275,53 @@ export class DataverseProvider implements DataProvider {
   }
   async finishProcess(p: TicketProcess) { await update(p.source as SetName, p.instanceId, { statecode: 1, statuscode: 2 }); }
 
+  // ---------- Checklisten ----------
+  async checklists(ticketId: string): Promise<Checklist[]> {
+    const [lists, items] = await Promise.all([
+      list('mc_cls', { select: ['mc_clid', 'mc_target_field'], filter: `_modus_anfrageid_value eq ${ticketId} and statecode eq 0`, orderBy: ['createdon asc'], top: 50 }),
+      list('mc_cl_items', { select: ['mc_cl_itemid', 'mc_name', 'mc_no', 'mc_is_required', 'mc_is_done', 'mc_comment', '_mc_cl_value'], filter: `mc_cl/_modus_anfrageid_value eq ${ticketId} and statecode eq 0`, orderBy: ['mc_no asc'], top: 500 }),
+    ]);
+    return lists.map((l) => ({
+      id: String(l.mc_clid), stageId: s(l.mc_target_field) ?? '',
+      items: items.filter((i) => i._mc_cl_value === l.mc_clid).map((i) => ({ id: String(i.mc_cl_itemid), no: n(i.mc_no) ?? 0, name: s(i.mc_name) ?? '–', required: i.mc_is_required === true, done: i.mc_is_done === CHECK.itemDone, comment: s(i.mc_comment) })),
+    }));
+  }
+  async createChecklist(ticketId: string, stage: ProcessStage, items: CheckItem[]): Promise<Checklist> {
+    const found = (await this.checklists(ticketId)).find((l) => l.stageId === stage.id);
+    if (found) return found;
+    const id = crypto.randomUUID();
+    const rows = items.map((x) => ({ ...x, id: crypto.randomUUID() }));
+    // Das Zielfeld trägt die Phase. Die Plugin-Logik der Vertriebs-Checklisten erwartet Lead oder Verkaufschance und bleibt deshalb aus.
+    await create('mc_cls', {
+      mc_clid: id, mc_name: stage.name, mc_target_field: stage.id, mc_result: CHECK.open, mc_elemente_state: CHECK.notDone, mc_assumption_of_risk_state: CHECK.no,
+      mc_four_eye_principle_state: CHECK.no, mc_suppress_plugin_logic: true, 'modus_AnfrageId@odata.bind': bind('incidents', ticketId),
+    });
+    try {
+      for (const x of rows) await this.createItem(id, x);
+    } catch (e) {
+      // Keine halbe Liste stehen lassen
+      for (const x of rows) await remove('mc_cl_items', x.id).catch(() => undefined);
+      await remove('mc_cls', id).catch(() => undefined);
+      throw e;
+    }
+    return { id, stageId: stage.id, items: rows };
+  }
+  private createItem(listId: string, x: CheckItem) {
+    return create('mc_cl_items', {
+      mc_cl_itemid: x.id, mc_name: x.name, mc_no: x.no, mc_is_required: x.required, mc_is_done: x.done ? CHECK.itemDone : CHECK.itemOpen, mc_suppress_plugin_logic: true, 'mc_cl@odata.bind': bind('mc_cls', listId),
+    });
+  }
+  private listState(listId: string, all: CheckItem[]) {
+    const state = all.every((x) => x.done) ? CHECK.allDone : all.every((x) => x.done || !x.required) ? CHECK.requiredDone : CHECK.notDone;
+    return update('mc_cls', listId, { mc_elemente_state: state });
+  }
+  async saveCheckItem(listId: string, x: CheckItem, all: CheckItem[]) {
+    await update('mc_cl_items', x.id, { mc_is_done: x.done ? CHECK.itemDone : CHECK.itemOpen, mc_comment: x.comment ?? null });
+    await this.listState(listId, all);
+  }
+  async addCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await this.createItem(listId, x); await this.listState(listId, all); }
+  async removeCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await remove('mc_cl_items', x.id); await this.listState(listId, all); }
+
   // ---------- Aktivitäten ----------
   async timeline(ticketId: string): Promise<TimelineItem[]> {
     const [acts, notes] = await Promise.all([
@@ -391,11 +438,19 @@ export class DataverseProvider implements DataProvider {
   async createWorkOrder(w: NewWorkOrder) {
     const a = await get('accounts', w.account.id, {
       select: ['address1_name', 'address1_line1', 'address1_line2', 'address1_line3', 'address1_city', 'address1_postalcode', 'address1_stateorprovince', 'address1_country',
-        'address1_latitude', 'address1_longitude', 'msdyn_taxexempt', '_msdyn_billingaccount_value', '_msdyn_serviceterritory_value'],
+        'address1_latitude', 'address1_longitude', 'msdyn_taxexempt', '_msdyn_billingaccount_value', '_msdyn_serviceterritory_value', '_msdyn_salestaxcode_value'],
     });
+    // Field Service lehnt steuerpflichtige Aufträge ohne Umsatzsteuercode ab. Vorrang hat der Code der Firma, sonst gilt der einzige aktive.
+    const taxable = a.msdyn_taxexempt !== true;
+    let taxCode = lookup(a, 'msdyn_salestaxcode')?.id;
+    if (taxable && !taxCode) {
+      const codes = await list('msdyn_taxcodes', { select: ['msdyn_taxcodeid'], filter: 'statecode eq 0', top: 2 });
+      if (codes.length !== 1) throw new Error(`Bitte hinterlege bei ${w.account.name} einen Umsatzsteuercode. Ohne ihn lässt sich kein Arbeitsauftrag anlegen.`);
+      taxCode = String(codes[0].msdyn_taxcodeid);
+    }
     const id = crypto.randomUUID();
     await create('msdyn_workorders', {
-      msdyn_workorderid: id, msdyn_systemstatus: WO.unscheduled, msdyn_taxable: a.msdyn_taxexempt !== true,
+      msdyn_workorderid: id, msdyn_systemstatus: WO.unscheduled, msdyn_taxable: taxable, 'msdyn_taxcode@odata.bind': bind('msdyn_taxcodes', taxCode),
       msdyn_workordersummary: w.summary, msdyn_instructions: w.instructions, msdyn_timefrompromised: w.windowStart, msdyn_timetopromised: w.windowEnd,
       msdyn_primaryincidentestimatedduration: w.incidentType ? w.duration : undefined,
       'msdyn_servicerequest@odata.bind': bind('incidents', w.ticketId),
@@ -422,6 +477,8 @@ export class DataverseProvider implements DataProvider {
     }
     return toWorkOrder(await get('msdyn_workorders', id, { select: WO_COLS }));
   }
+
+  async linkWorkOrder(id: string, ticketId: string) { await update('msdyn_workorders', id, { 'msdyn_servicerequest@odata.bind': bind('incidents', ticketId) }); }
 
   // ---------- Plantafel ----------
   async resources(): Promise<Resource[]> {

@@ -1,21 +1,25 @@
 import { useState, type ReactNode } from 'react';
 import {
-  CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, CheckmarkRegular, ClipboardTaskRegular, DocumentRegular, EditRegular,
+  CalendarLtrRegular, CallRegular, CheckmarkCircleRegular, ClipboardTaskRegular, DocumentRegular, EditRegular, LinkRegular,
   MailRegular, NoteRegular, PersonSwapRegular, WarningRegular, WrenchRegular,
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
-import { ACTIVE_STATUS, CASE_TYPE, ORIGIN, PRIORITY, WO } from './config';
-import { fmtDateTime, fmtRelative, fromLocalInput, toLocalInput } from './format';
-import type { ActivityKind, Ref, Ticket, TicketPatch, TimelineItem } from './types';
-import { Avatar, Dialog, DueTag, Empty, Failed, Field, Loading, Lookup, Priority, StatusTag } from './ui';
+import { CASE_TYPE, ORIGIN, WO } from './config';
+import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
+import type { ActivityKind, Ticket, TicketPatch, TimelineItem } from './types';
+import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
 import { AssignDialog, ResolveDialog } from './components/TicketDialogs';
 import { AssetCard } from './components/AssetCard';
+import { LinkOrderDialog } from './components/LinkOrderDialog';
+import { Phases } from './components/Phases';
+import { changed, invalid, type FieldName } from './components/ticket-patch';
+import { TicketFields } from './components/TicketFields';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
 export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
-  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'edit'>();
+  const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit'>();
   const r = useLoad(() => data.ticket(id), id, true);
   const lines = useLoad(() => data.timeline(id), id, true);
   const wos = useLoad(() => data.workOrders(id), id, true);
@@ -30,6 +34,7 @@ export function TicketView({ id }: { id: string }) {
           <p>{t.customer?.name ?? 'Ohne Kunde'}{t.contact && t.contact.id !== t.customer?.id && `, ${t.contact.name}`}</p>
           <div className="actions">
             {active ? <>
+              <button className="btn ghosty" onClick={() => setDialog('edit')}><EditRegular />Bearbeiten</button>
               <button className="btn ghosty" onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>
               <button className="btn ghosty" onClick={() => setDialog('workorder')}><WrenchRegular />Arbeitsauftrag erstellen</button>
               <button className="btn light" onClick={() => setDialog('resolve')}><CheckmarkCircleRegular />Ticket lösen</button>
@@ -40,9 +45,9 @@ export function TicketView({ id }: { id: string }) {
           <h1>{t.title}</h1>
           <p className="case-meta"><span>{t.number}</span><StatusTag t={t} /><Priority value={t.priority} />{t.escalated && <span className="escalated"><WarningRegular />Eskaliert</span>}
             <span className="owner"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} />{t.owner?.name ?? 'Ohne Besitzer'}</span></p>
-          <Process id={id} active={active} state={t.state} />
         </>}
       </header>
+      {t && <Phases t={t} orders={wos.data} openTasks={lines.data?.filter((x) => x.state === 'offen').length ?? 0} onChanged={r.reload} onResolve={() => setDialog('resolve')} onCreateOrder={() => setDialog('workorder')} onLinkOrder={() => setDialog('link')} />}
       {r.error && <Failed text={r.error} retry={r.reload} />}
       {r.loading && <Loading rows={8} />}
       {t && <div className="case-body">
@@ -62,6 +67,7 @@ export function TicketView({ id }: { id: string }) {
             {wos.error && <Failed text={wos.error} retry={wos.reload} />}
             {wos.loading && <Loading rows={2} />}
             {wos.data?.length === 0 && <p>Noch kein Arbeitsauftrag zu diesem Ticket.</p>}
+            {active && <div className="actions"><button className="btn small" onClick={() => setDialog('workorder')}><WrenchRegular />Erstellen</button><button className="btn small" onClick={() => setDialog('link')}><LinkRegular />Vorhandenen zuordnen</button></div>}
             <ul className="cards">{wos.data?.map((w) => (
               <li key={w.id}>
                 <div className="line"><strong>{w.number}</strong><span className="tag tag-blue">{w.statusName}</span></div>
@@ -70,42 +76,20 @@ export function TicketView({ id }: { id: string }) {
               </li>))}</ul>
           </section>
           <AssetCard ticket={t} editable={active} onChanged={r.reload} />
-          <Facts t={t} onEdit={active ? () => setDialog('edit') : undefined} />
+          <Facts t={t} />
         </aside>
       </div>}
 
       {t && dialog === 'edit' && <Details t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
       {t && dialog === 'resolve' && <ResolveDialog ticket={t} openTasks={lines.data?.filter((x) => x.state === 'offen').length ?? 0} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
+      {t && dialog === 'link' && <LinkOrderDialog ticket={t} onClose={close} onDone={() => { close(); wos.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); wos.reload(); }} />}
     </article>
   );
 }
 
-function Process({ id, active, state }: { id: string; active: boolean; state: number }) {
-  const { data } = useApp();
-  const { busy, run } = useAction();
-  const r = useLoad(() => data.process(id), `${id}|${state}`);
-  const p = r.data;
-  if (r.error) return <Failed text={r.error} retry={r.reload} />;
-  if (p === undefined) return <Loading rows={1} />;
-  if (p === null) return <div className="process"><span>Für dieses Ticket läuft noch kein Prozess.</span>{active && <button className="btn accent" disabled={busy} onClick={async () => { if (await run(() => data.startProcess(id), 'Prozess gestartet')) r.reload(); }}>Prozess starten</button>}</div>;
-  const at = p.stages.findIndex((x) => x.id === p.activeStageId);
-  const move = async (stage: string) => { if (await run(() => data.setStage(id, p, stage))) r.reload(); };
-  return (
-    <div className="process" role="group" aria-label="Ticketprozess">
-      <ol>{p.stages.map((x, i) => <li key={x.id} className={p.finished || i < at ? 'done' : i === at ? 'current' : ''} aria-current={!p.finished && i === at ? 'step' : undefined}>{(p.finished || i < at) && <CheckmarkRegular />}{x.name}</li>)}</ol>
-      {p.finished ? <span>Prozess abgeschlossen</span> : active && <div className="actions">
-        <button className="btn ghosty" disabled={busy || at <= 0} onClick={() => move(p.stages[at - 1].id)}>Phase zurück</button>
-        {at < p.stages.length - 1
-          ? <button className="btn accent" disabled={busy || at < 0} onClick={() => move(p.stages[at + 1].id)}>Nächste Phase</button>
-          : <button className="btn accent" disabled={busy} onClick={async () => { if (await run(() => data.finishProcess(p), 'Prozess abgeschlossen')) r.reload(); }}>Prozess abschließen</button>}
-      </div>}
-    </div>
-  );
-}
-
-function Facts({ t, onEdit }: { t: Ticket; onEdit?: () => void }) {
+function Facts({ t }: { t: Ticket }) {
   const rows: [string, ReactNode][] = [
     ['Lösung bis', t.resolveBy && <>{fmtDateTime(t.resolveBy)} {t.state === 0 && <DueTag t={t} />}</>], ['Erste Antwort bis', t.responseBy && fmtDateTime(t.responseBy)],
     ['Art', t.type && CASE_TYPE[t.type]], ['Ursprung', t.origin && ORIGIN[t.origin]], ['Ansprechpartner', t.contact?.name], ['Thema', t.subject?.name], ['Produkt', t.product?.name],
@@ -114,60 +98,26 @@ function Facts({ t, onEdit }: { t: Ticket; onEdit?: () => void }) {
   ];
   return (
     <section className="panel">
-      <h2>Eckdaten{onEdit && <button className="btn small" onClick={onEdit}><EditRegular />Bearbeiten</button>}</h2>
+      <h2>Eckdaten</h2>
       <dl className="facts">{rows.map(([k, v]) => v && <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </section>
   );
 }
 
+const ALL: FieldName[] = ['title', 'customer', 'contact', 'status', 'priority', 'type', 'origin', 'serialNumber', 'workOrderType', 'incidentType', 'wishFrom', 'wishTo', 'description'];
 function Details({ t, onClose, onSaved }: { t: Ticket; onClose: () => void; onSaved: () => void }) {
   const { data } = useApp();
   const { busy, run } = useAction();
-  const [p, setP] = useState<TicketPatch>({});
-  const opts = useLoad(() => data.workOrderOptions(), 'options');
-  const v = { ...t, ...p };
-  const set = (x: TicketPatch) => setP((o) => ({ ...o, ...x }));
-  const dirty = Object.keys(p).length > 0;
-  const select = (label: string, value: number | undefined, options: Record<number, string>, on: (n: number) => void) => (
-    <Field label={label}>{(id) => (
-      <select id={id} value={value ?? ''} onChange={(e) => on(+e.target.value)}>
-        {(value === undefined || !(value in options)) && <option value={value ?? ''}>–</option>}
-        {Object.entries(options).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>)}</Field>
-  );
-  const pick = (label: string, value: Ref | null | undefined, options: Ref[] | undefined, on: (r: Ref | null) => void) => (
-    <Field label={label}>{(id) => (
-      <select id={id} disabled={!options} value={value?.id ?? ''} onChange={(e) => on(options!.find((o) => o.id === e.target.value) ?? null)}>
-        <option value="">–</option>
-        {value && !options?.some((o) => o.id === value.id) && <option value={value.id}>{value.name}</option>}
-        {options?.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>)}</Field>
-  );
+  const [draft, setDraft] = useState<TicketPatch>({});
+  const p = changed(t, draft);
+  const problem = invalid(t, p);
   return (
     <Dialog title="Ticket bearbeiten" onClose={onClose} wide footer={<>
       <button className="btn" onClick={onClose}>Abbrechen</button>
-      <button className="btn primary" disabled={busy || !dirty || !v.title.trim()} onClick={async () => { if (await run(() => data.updateTicket(t.id, p), 'Änderungen gespeichert')) onSaved(); }}>Speichern</button>
+      <button className="btn primary" disabled={busy || !Object.keys(p).length || !!problem} onClick={async () => { if (await run(() => data.updateTicket(t.id, p), 'Änderungen gespeichert')) onSaved(); }}>Speichern</button>
     </>}>
-      <Field label="Titel">{(id) => <input id={id} maxLength={200} value={v.title} onChange={(e) => set({ title: e.target.value })} />}</Field>
-      <Field label="Beschreibung">{(id) => <textarea id={id} rows={6} maxLength={2000} value={v.description ?? ''} onChange={(e) => set({ description: e.target.value })} />}</Field>
-      <div className="row">
-        {select('Status', v.status, ACTIVE_STATUS, (status) => set({ status }))}
-        {select('Priorität', v.priority, PRIORITY, (priority) => set({ priority }))}
-      </div>
-      <div className="row">
-        {select('Art', v.type, CASE_TYPE, (type) => set({ type }))}
-        {select('Ursprung', v.origin, ORIGIN, (origin) => set({ origin }))}
-      </div>
-      <Field label="Ansprechpartner">{(id) => <Lookup id={id} value={v.contact ?? undefined} onChange={(c) => set({ contact: c ?? null })} searchKey={t.customer?.id} search={(q) => data.searchContacts(q, t.customer?.type === 'account' ? t.customer.id : undefined)} placeholder="Kontakt suchen" />}</Field>
-      <Field label="Seriennummer">{(id) => <input id={id} maxLength={100} value={v.serialNumber ?? ''} onChange={(e) => set({ serialNumber: e.target.value })} />}</Field>
-      <div className="row">
-        {pick('Arbeitsauftragstyp', v.workOrderType, opts.data?.types, (workOrderType) => set({ workOrderType }))}
-        {pick('Vorfalltyp', v.incidentType, opts.data?.incidentTypes, (incidentType) => set({ incidentType }))}
-      </div>
-      <div className="row">
-        <Field label="Wunschzeit von">{(id) => <input id={id} type="datetime-local" value={toLocalInput(v.wishFrom)} onChange={(e) => set({ wishFrom: fromLocalInput(e.target.value) })} />}</Field>
-        <Field label="Wunschzeit bis">{(id) => <input id={id} type="datetime-local" value={toLocalInput(v.wishTo)} onChange={(e) => set({ wishTo: fromLocalInput(e.target.value) })} />}</Field>
-      </div>
+      <TicketFields t={t} patch={draft} onChange={setDraft} only={ALL} />
+      {problem && <p className="error-text">{problem}</p>}
     </Dialog>
   );
 }

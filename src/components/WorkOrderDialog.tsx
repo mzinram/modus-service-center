@@ -18,7 +18,8 @@ export function WorkOrderDialog(p: Props) {
 
 function Form({ ticket, existing, onClose, onCreated, options, account: initial, asset }: Props & { options: WorkOrderOptions; account?: Ref; asset?: Asset }) {
   const { data, go } = useApp();
-  const { busy, run } = useAction();
+  const { busy, run, error } = useAction();
+  const [created, setCreated] = useState(false);
   const [account, setAccount] = useState(initial);
   const [typeId, setTypeId] = useState(ticket.workOrderType?.id ?? options.types[0]?.id ?? '');
   const [incidentId, setIncidentId] = useState(ticket.incidentType?.id ?? '');
@@ -33,30 +34,34 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
   const type = options.types.find((x) => x.id === typeId);
   const priceList = priceId ?? type?.priceList?.id ?? options.priceLists[0]?.id ?? '';
   const range = from && to && to <= from;
-  const foreign = asset?.account && account && asset.account.id !== account.id;
+  // Field Service nimmt nur Anlagen an, die zur Servicefirma gehören
+  const usable = !!asset && !!account && asset.account?.id === account.id;
 
   const save = (plan: boolean) => run(async () => {
     const w = await data.createWorkOrder({
       ticketId: ticket.id, account: account!, contact: ticket.contact, type: type!, priceList: options.priceLists.find((x) => x.id === priceList),
-      incidentType: options.incidentTypes.find((x) => x.id === incidentId), priority: options.priorities.find((x) => x.id === prioId), asset: ticket.asset,
+      incidentType: options.incidentTypes.find((x) => x.id === incidentId), priority: options.priorities.find((x) => x.id === prioId), asset: usable ? ticket.asset : undefined,
       summary: summary.trim(), instructions: instructions.trim() || undefined, duration, windowStart: fromLocalInput(from), windowEnd: fromLocalInput(to),
     });
+    setCreated(true);
     onCreated();
     if (plan) go({ to: 'board', workOrderId: w.id });
-  }, 'Arbeitsauftrag erstellt');
+  }, `Arbeitsauftrag erstellt und dem Ticket ${ticket.number} zugeordnet`);
 
-  const ok = account && type && priceList && summary.trim() && duration > 0 && !range && !busy;
+  const ok = account && type && priceList && summary.trim() && duration > 0 && !range && !busy && !created;
   return (
     <Dialog title="Arbeitsauftrag erstellen" onClose={onClose} wide footer={<>
       <button className="btn" onClick={onClose}>Abbrechen</button>
-      <button className="btn" disabled={!ok} onClick={() => save(false)}>Erstellen</button>
-      <button className="btn primary" disabled={!ok} onClick={() => save(true)}>{busy ? 'Wird erstellt …' : 'Erstellen und einplanen'}</button>
+      <button className="btn" disabled={!ok} onClick={() => save(false)}>{busy ? 'Wird erstellt …' : 'Erstellen'}</button>
+      <button className="btn primary" disabled={!ok} onClick={() => save(true)}>Erstellen und einplanen</button>
     </>}>
+      {busy && <p className="hint" role="status">Field Service legt den Auftrag an. Das kann bis zu einer Viertelminute dauern.</p>}
+      {error && !busy && <div className="state state-error" role="alert"><strong>Der Arbeitsauftrag wurde nicht angelegt</strong><p>{error}</p></div>}
       {existing.length > 0 && <p className="hint">Zu diesem Ticket gibt es schon {existing.length === 1 ? `den Arbeitsauftrag ${existing[0].number}` : `${existing.length} Arbeitsaufträge`}.</p>}
       <Field label="Kurzbeschreibung *">{(id) => <input id={id} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
       <div className="row">
         <Field label="Servicefirma *" hint={!initial ? 'Der Kontakt im Ticket gehört zu keiner Firma. Bitte wählen.' : undefined}>{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
-        <Field label="Kundenanlage" hint={foreign ? `Die Anlage gehört zu ${asset!.account!.name}.` : undefined}>{(id) => <input id={id} readOnly value={ticket.asset?.name ?? 'Keine Anlage am Ticket'} />}</Field>
+        <Field label="Kundenanlage" hint={asset && account && !usable ? (asset.account ? `Die Anlage gehört zu ${asset.account.name} und wird nicht übernommen. Wähle diese Firma, wenn der Einsatz dort stattfindet.` : 'Die Anlage gehört zu keiner Firma und wird nicht übernommen.') : undefined}>{(id) => <input id={id} readOnly value={ticket.asset?.name ?? 'Keine Anlage am Ticket'} />}</Field>
       </div>
       <div className="row">
         <Field label="Arbeitsauftragstyp *">{(id) => <select id={id} value={typeId} onChange={(e) => setTypeId(e.target.value)}>{options.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
