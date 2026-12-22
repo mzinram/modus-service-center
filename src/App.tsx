@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AddRegular, ArrowLeftRegular } from '@fluentui/react-icons';
+import { AddRegular, ArrowLeftRegular, CalendarLtrRegular } from '@fluentui/react-icons';
 import { AppContext, errorText, type AppContextValue, type Route } from './app-context';
 import { APP_NAME } from './config';
 import { loadProvider } from './data';
@@ -59,6 +59,7 @@ export default function App() {
           <button className="brand" onClick={() => go({ to: 'start' })} aria-label="Zum Start"><img src="./modus-logo.svg" alt="" width={40} height={40} /><strong>{APP_NAME}</strong></button>
           {path.length > 1 && <button className="btn ghosty" onClick={back} aria-label={`Zurück zu ${TITLE[path[path.length - 2].to]}`}><ArrowLeftRegular />{TITLE[path[path.length - 2].to]}</button>}
           <RunningChip hideFor={top.to === 'ticket' ? top.id : undefined} />
+          {top.to === 'start' && <button className="btn ghosty push to-board" aria-label="Plantafel" onClick={() => go({ to: 'board' })}><CalendarLtrRegular /><span>Plantafel</span></button>}
           <button className="btn accent push" onClick={() => setCreate(true)}><AddRegular />Neues Ticket</button>
           <span title={ctx.me.name}><Avatar name={ctx.me.name} /></span>
         </header>
@@ -66,7 +67,7 @@ export default function App() {
           <Screen key={keyOf(r)} shown={i === path.length - 1}>
             {r.to === 'start' && <><Start />{ctx.data.demo && <p className="demo-bar">{APP_NAME} mit Beispieldaten. Es ist keine Umgebung verbunden.</p>}</>}
             {r.to === 'inbox' && <Inbox />}
-            {r.to === 'tickets' && <Tickets />}
+            {r.to === 'tickets' && <Tickets filter={r.filter} />}
             {r.to === 'orders' && <Orders />}
             {r.to === 'board' && <Board focusWorkOrder={r.workOrderId} />}
             {r.to === 'ticket' && <TicketView id={r.id} />}

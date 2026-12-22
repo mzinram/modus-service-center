@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import DOMPurify from 'dompurify';
 import { useApp, useLoad } from '../app-context';
+import { fmtDateTime } from '../format';
 import { Failed, Loading } from '../ui';
 
-/** Inhalt einer E-Mail, bereinigt und in einem isolierten Rahmen */
+/** Kopfzeilen und Inhalt einer E-Mail, Inhalt bereinigt und in einem isolierten Rahmen */
 export function EmailBody({ id }: { id: string }) {
   const { data } = useApp();
   const r = useLoad(() => data.email(id), id);
@@ -16,12 +17,11 @@ export function EmailBody({ id }: { id: string }) {
   }, [r.data]);
   if (r.error) return <Failed text={r.error} retry={r.reload} />;
   if (!r.data) return <Loading rows={4} />;
+  const m = r.data;
   return (
     <>
-      <dl className="mail-meta">
-        <dt>Von</dt><dd>{r.data.from ?? '–'}</dd><dt>An</dt><dd>{r.data.to ?? '–'}</dd>
-        {r.data.attachments > 0 && <><dt>Anhänge</dt><dd>{r.data.attachments}</dd></>}
-      </dl>
+      <dl className="mail-meta">{([['Betreff', m.subject], ['Von', m.from ?? '–'], ['An', m.to ?? '–'], ['Cc', m.cc], ['Bcc', m.bcc], [m.incoming ? 'Empfangen' : 'Gesendet', fmtDateTime(m.date)], ['Status', m.status],
+        ['Anhänge', m.files.length ? m.files.join(', ') : m.attachments || undefined]] as const).map(([k, v]) => v && <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
       <iframe className="mail-frame" sandbox="" srcDoc={doc} title="Inhalt der E-Mail" />
     </>
   );

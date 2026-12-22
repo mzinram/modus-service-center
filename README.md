@@ -6,7 +6,7 @@ Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Ti
 
 | Bereich | Inhalt |
 | --- | --- |
-| Start | Einstieg mit Ticketsuche, den dringendsten eigenen Tickets und den Bereichen als Menü mit ihren Zahlen. |
+| Start | Einstieg mit Ticketsuche, den dringendsten eigenen Tickets, den Bereichen Eingang, Tickets und Aufträge mit ihren Zahlen und zwei Diagrammen (offene Tickets nach Status und Kunde). Ein Klick auf einen Balken öffnet die passende Ticketliste. Die Plantafel liegt oben neben „Neues Ticket“. |
 | Eingang | Empfangene E-Mails, neue Anfragen und Unterhaltungen als Karten je Kanal oder als Liste. Aus jedem Eingang ein Ticket erstellen oder ihn mit einem vorhandenen verknüpfen. |
 | Tickets | Als Karten oder Liste: „Bei mir“, „Alle offenen“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
 | Ticket | Im Kopf Statuswechsel, Ein- und Ausstempeln, Beschreibung und Grunddaten. Fünf Reiter: Bearbeitung, Verlauf, Arbeitsaufträge, Zeiten, Anlage und Daten. In der Bearbeitung je Prozessphase eine Checkliste zum Abhaken und die passenden Felder zum direkten Bearbeiten, Arbeitsaufträge erstellen oder vorhandene zuordnen, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |

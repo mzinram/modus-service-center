@@ -28,6 +28,7 @@ export function TicketView({ id }: { id: string }) {
   const [dialog, setDialog] = useState<'assign' | 'resolve' | 'workorder' | 'link' | 'edit' | 'text' | 'basics'>();
   const [tab, setTab] = useState<Tab>('work');
   const r = useLoad(() => data.ticket(id), id, true);
+  const [kind, setKind] = useState('');
   const lines = useLoad(() => data.timeline(id), id, true);
   const times = useLoad(() => data.timeEntries(id), id, true);
   const wos = useLoad(() => data.workOrders(id), id, true);
@@ -37,6 +38,7 @@ export function TicketView({ id }: { id: string }) {
   const close = () => setDialog(undefined);
   const setAsset = async (a: Asset | null) => { if (await run(() => data.updateTicket(id, { asset: a && { id: a.id, name: a.name } }), a ? 'Anlage angeheftet' : 'Anlage entfernt')) r.reload(); };
   const openTasks = lines.data?.filter((x) => x.state === 'offen').length ?? 0;
+  const shown = lines.data?.filter((x) => !kind || x.type === kind);
   const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['times', 'Zeiten', times.data?.length], ['facts', 'Anlage und Daten']];
   // Verdeckte Reiter bleiben eingehängt, damit Eingaben beim Wechsel nicht verloren gehen
   const panel = (id: Tab, name: string) => ({ role: 'tabpanel', 'aria-label': name, hidden: tab !== id, className: `case-pane pane-${id}` });
@@ -75,10 +77,12 @@ export function TicketView({ id }: { id: string }) {
           {active && <section><h2>Neuer Eintrag</h2><Composer ticketId={id} onSaved={lines.reload} /></section>}
           <section>
             <h2>Verlauf</h2>
+            {!!lines.data?.length && <div className="tabs kinds" role="group" aria-label="Verlauf filtern">{FILTERS.map(([k, name]) => { const n = lines.data!.filter((x) => !k || x.type === k).length; return (k === '' || k === 'email' || n > 0) && <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{name}<span className="count">{n}</span></button>; })}</div>}
+            {!!lines.data?.length && !shown?.length && <p className="muted">{kind === 'email' ? 'Diesem Ticket ist keine E-Mail zugeordnet.' : 'Keine Einträge dieser Art.'}</p>}
             {lines.error && <Failed text={lines.error} retry={lines.reload} />}
             {lines.loading && <Loading />}
             {lines.data?.length === 0 && <Empty title="Noch keine Aktivitäten">{active ? 'Halte eine Notiz, ein Telefonat oder eine Aufgabe fest.' : undefined}</Empty>}
-            <ul className="timeline">{lines.data?.map((x) => <TimelineRow key={x.id} item={x} onDone={lines.reload} />)}</ul>
+            <ul className="timeline">{shown?.map((x) => <TimelineRow key={x.id} item={x} onDone={lines.reload} />)}</ul>
           </section>
         </div>
         <div {...panel('orders', 'Arbeitsaufträge')}>
@@ -196,6 +200,7 @@ function Composer({ ticketId, onSaved }: { ticketId: string; onSaved: () => void
 }
 
 const ICONS: Record<string, ReactNode> = { note: <NoteRegular />, phonecall: <CallRegular />, task: <ClipboardTaskRegular />, email: <MailRegular />, incidentresolution: <CheckmarkCircleRegular /> };
+const FILTERS = [['', 'Alle'], ['email', 'E-Mails'], ['phonecall', 'Telefonate'], ['task', 'Aufgaben'], ['note', 'Notizen']] as const;
 const doable = (x: TimelineItem) => x.state === 'offen' && (x.type === 'task' || x.type === 'phonecall');
 function TimelineRow({ item, onDone }: { item: TimelineItem; onDone: () => void }) {
   const { data } = useApp();
@@ -207,8 +212,9 @@ function TimelineRow({ item, onDone }: { item: TimelineItem; onDone: () => void 
       <button className="activity" aria-label={`${item.typeLabel} ${item.title} öffnen`} onClick={() => setOpen(true)}>
         <span className="kind">{ICONS[item.type] ?? <DocumentRegular />}</span>
         <span className="activity-main">
-          <span className="line"><span className="muted">{item.typeLabel}{item.by && ` · ${item.by}`}</span><time title={fmtDateTime(item.date)}>{fmtRelative(item.date)}</time></span>
+          <span className="line"><span className="muted">{item.mail ? (item.mail.incoming ? 'E-Mail eingegangen' : 'E-Mail ausgehend') : <>{item.typeLabel}{item.by && ` · ${item.by}`}</>}</span><time title={fmtDateTime(item.date)}>{fmtRelative(item.date)}</time></span>
           <strong>{item.title}</strong>
+          {item.mail && <span className="mail-line"><span>Von {item.mail.from ?? '–'}</span><span>An {item.mail.to ?? '–'}</span>{item.mail.attachments > 0 && <span>{item.mail.attachments} {item.mail.attachments === 1 ? 'Anhang' : 'Anhänge'}</span>}</span>}
           {item.text && <span className="activity-text">{item.text}</span>}
           {item.state === 'offen' && <span className="tag tag-amber">Offen{item.due && `, fällig ${fmtDateTime(item.due)}`}</span>}
         </span>
@@ -216,8 +222,8 @@ function TimelineRow({ item, onDone }: { item: TimelineItem; onDone: () => void 
       {doable(item) && <button className="btn small" disabled={busy} onClick={done}>Erledigt</button>}
       {open && <Dialog title={item.title} onClose={() => setOpen(false)} wide footer={doable(item) ? <>
         <button className="btn" onClick={() => setOpen(false)}>Schließen</button><button className="btn primary" disabled={busy} onClick={done}><CheckmarkCircleRegular />Als erledigt markieren</button></> : undefined}>
-        <dl className="facts">{([['Art', item.typeLabel], ['Von', item.by], ['Erstellt', fmtDateTime(item.date)], ['Fällig', item.due && fmtDateTime(item.due)], ['Status', { offen: 'Offen', erledigt: 'Erledigt', abgebrochen: 'Abgebrochen' }[item.state]], ['Anhang', item.fileName]] as const)
-          .map(([k, v]) => v && <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {item.type !== 'email' && <dl className="facts">{([['Art', item.typeLabel], ['Von', item.by], ['Erstellt', fmtDateTime(item.date)], ['Fällig', item.due && fmtDateTime(item.due)], ['Status', { offen: 'Offen', erledigt: 'Erledigt', abgebrochen: 'Abgebrochen' }[item.state]], ['Anhang', item.fileName]] as const)
+          .map(([k, v]) => v && <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {item.type === 'email' ? <EmailBody id={item.id} /> : <p className="body-text activity-body">{item.text || 'Kein weiterer Text hinterlegt.'}</p>}
       </Dialog>}
     </li>

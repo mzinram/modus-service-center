@@ -58,7 +58,7 @@ export class DemoProvider implements DataProvider {
   private stage: Record<string, number> = { k1: 1, k2: 1, k5: 2 };
   private lines: Record<string, TimelineItem[]> = {
     k1: [
-      { id: 'l1', type: 'email', typeLabel: 'E-Mail', title: 'Hochdruckstörung an Anlage 2', text: 'Seit heute früh schaltet unsere Anlage immer wieder ab.', date: ago(5), by: 'Petra Sommer', state: 'erledigt' },
+      { id: 'l1', type: 'email', typeLabel: 'E-Mail', title: 'Hochdruckstörung an Anlage 2', text: 'Seit heute früh schaltet unsere Anlage immer wieder ab.', date: ago(5), by: 'Petra Sommer', state: 'erledigt', mail: { incoming: true, from: 'Petra Sommer <p.sommer@nordwerk.example>', to: 'service@modus.example', attachments: 1 } },
       { id: 'l2', type: 'phonecall', typeLabel: 'Telefonanruf', title: 'Rückruf Petra Sommer', text: 'Kondensator verschmutzt? Fotos folgen.', date: ago(4), by: ME.name, state: 'erledigt' },
       { id: 'l3', type: 'task', typeLabel: 'Aufgabe', title: 'Ersatzlüfter prüfen', date: ago(3), due: at(0, 15), by: ME.name, state: 'offen' },
     ],
@@ -102,8 +102,9 @@ export class DemoProvider implements DataProvider {
   async email(id: string): Promise<EmailDetail> {
     const i = this.inboxItems.find((x) => x.id === id);
     const l = Object.values(this.lines).flat().find((x) => x.id === id);
-    if (!i) return { html: `<p>${l?.text ?? ''}</p>`, from: l?.by, to: 'service@modus.example', attachments: 0 };
-    return { html: `<p>${i.preview}</p><p>Viele Grüße<br>${i.from}</p>`, from: i.from, to: 'service@modus.example', attachments: id === 'e1' ? 2 : 0 };
+    const base = { incoming: true, status: 'Empfangen', to: 'MODUS Service <service@modus.example>', attachments: 0, files: [] };
+    if (!i) return { ...base, html: `<p>Guten Tag,</p><p>${l?.text ?? ''}</p><p>Viele Grüße<br>${l?.mail?.from ?? ''}</p>`, subject: l?.title ?? '', from: l?.mail?.from, cc: 'Werkstattleitung <werkstatt@nordwerk.example>', date: l?.date ?? '', attachments: 1, files: ['Fehlerprotokoll.pdf'] };
+    return { ...base, html: `<p>${i.preview}</p><p>Viele Grüße<br>${i.from}</p>`, subject: i.title, from: i.from, date: i.date, ...(id === 'e1' && { attachments: 2, files: ['Typenschild.jpg', 'Bestellung.pdf'] }) };
   }
   async linkToTicket(_k: InboxKind, id: string, ticketId: string) {
     this.inboxItems.find((x) => x.id === id)!.ticket = ref(ticketId, this.list.find((t) => t.id === ticketId)!.number);

@@ -20,9 +20,17 @@ export interface InboxItem {
 
 export interface EmailDetail {
   html: string;
+  subject: string;
   from?: string;
   to?: string;
+  cc?: string;
+  bcc?: string;
+  incoming: boolean;
+  /** Sendezeit, ersatzweise der Zeitpunkt der Erfassung */
+  date: string;
+  status?: string;
   attachments: number;
+  files: string[];
 }
 
 export interface Ticket {
@@ -93,6 +101,8 @@ export interface Checklist { id?: string; stageId: string; items: CheckItem[] }
 
 export type ActivityKind = 'note' | 'phonecall' | 'task';
 export interface TimelineItem {
+  /** nur bei E-Mails */
+  mail?: { incoming: boolean; from?: string; to?: string; attachments: number };
   id: string;
   type: string;
   typeLabel: string;

@@ -112,6 +112,10 @@ const toAsset = (r: Row): Asset => ({
 const isTicketRef = (r?: Ref) => (r?.type === 'incident' ? r : undefined);
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'de');
 
+const MAIL_COLS = ['sender', 'torecipients', '_emailsender_value'];
+const address = (name?: string, addr?: string) => (name && addr && name.toLowerCase() !== addr.toLowerCase() ? `${name} <${addr}>` : name ?? addr);
+const sender = (r: Row) => address(lookup(r, 'emailsender')?.name, s(r.sender));
+const recipients = (r: Row) => s(r.torecipients)?.split(';').map((x) => x.trim()).filter(Boolean).join('; ');
 const TIME_COLS = ['msdyn_timeentryid', 'msdyn_start', 'msdyn_end', 'msdyn_duration', 'msdyn_externaldescription', '_modus_anfrageid_value', '_ownerid_value'];
 
 export class DataverseProvider implements DataProvider {
@@ -174,11 +178,16 @@ export class DataverseProvider implements DataProvider {
   }
 
   async email(id: string): Promise<EmailDetail> {
-    const r = await get('emails', id, { select: ['description', 'sender', 'torecipients', '_emailsender_value', 'attachmentcount'] });
-    const from = lookup(r, 'emailsender')?.name, addr = s(r.sender);
+    const [r, x] = await Promise.all([
+      get('emails', id, { select: ['subject', 'description', 'directioncode', 'senton', 'createdon', 'statuscode', 'attachmentcount', ...MAIL_COLS] }),
+      // Beteiligte mit Namen, Cc und Dateinamen; fehlen sie, reichen die Adressen aus der E-Mail selbst
+      get('emails', id, { select: ['activityid'], expand: ['email_activity_parties($select=participationtypemask,addressused,_partyid_value)', 'email_activity_mime_attachment($select=filename)'] }).catch((): Row => ({})),
+    ]);
+    const parties = (mask: number) => ((x.email_activity_parties ?? []) as Row[]).filter((p) => p.participationtypemask === mask).map((p) => address(lookup(p, 'partyid')?.name, s(p.addressused))).filter(Boolean).join('; ') || undefined;
     return {
-      html: s(r.description) ?? '', from: from && addr && from !== addr ? `${from} <${addr}>` : from ?? addr,
-      to: s(r.torecipients)?.split(';').map((x) => x.trim()).filter(Boolean).join('; '), attachments: n(r.attachmentcount) ?? 0,
+      html: s(r.description) ?? '', subject: s(r.subject) ?? '(ohne Betreff)', from: parties(1) ?? sender(r), to: parties(2) ?? recipients(r), cc: parties(3), bcc: parties(4),
+      incoming: r.directioncode === false, date: s(r.senton) ?? String(r.createdon), status: label(r, 'statuscode'), attachments: n(r.attachmentcount) ?? 0,
+      files: ((x.email_activity_mime_attachment ?? []) as Row[]).map((f) => s(f.filename)).filter((f) => f !== undefined),
     };
   }
 
@@ -355,7 +364,7 @@ export class DataverseProvider implements DataProvider {
 
   // ---------- Aktivitäten ----------
   async timeline(ticketId: string): Promise<TimelineItem[]> {
-    const [acts, notes] = await Promise.all([
+    const [acts, notes, mails] = await Promise.all([
       list('activitypointers', {
         select: ['activityid', 'activitytypecode', 'subject', 'description', 'scheduledend', 'actualend', 'createdon', 'statecode', '_ownerid_value'],
         filter: `_regardingobjectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 200,
@@ -363,12 +372,15 @@ export class DataverseProvider implements DataProvider {
       list('annotations', {
         select: ['annotationid', 'subject', 'notetext', 'filename', 'createdon', '_createdby_value'], filter: `_objectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 100,
       }),
+      list('emails', { select: ['activityid', 'directioncode', 'senton', 'attachmentcount', ...MAIL_COLS], filter: `_regardingobjectid_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 200 }),
     ]);
-    const items: TimelineItem[] = acts.map((r) => ({
+    const mail = new Map(mails.map((m) => [String(m.activityid), m]));
+    const items: TimelineItem[] = acts.map((r) => { const m = mail.get(String(r.activityid)); return {
       id: String(r.activityid), type: String(r.activitytypecode), typeLabel: label(r, 'activitytypecode') ?? 'Aktivität', title: s(r.subject) ?? '(ohne Betreff)',
-      text: toText(s(r.description)), date: String(r.createdon), due: s(r.scheduledend), by: lookup(r, 'ownerid')?.name,
+      text: toText(s(r.description)), date: s(m?.senton) ?? String(r.createdon), due: s(r.scheduledend), by: lookup(r, 'ownerid')?.name,
+      mail: m && { incoming: m.directioncode === false, from: sender(m), to: recipients(m), attachments: n(m.attachmentcount) ?? 0 },
       state: r.statecode === 1 ? 'erledigt' : r.statecode === 2 ? 'abgebrochen' : 'offen',
-    }));
+    }; });
     items.push(...notes.map((r): TimelineItem => ({
       id: String(r.annotationid), type: 'note', typeLabel: 'Notiz', title: s(r.subject) ?? 'Notiz', text: toText(s(r.notetext)), date: String(r.createdon),
       by: lookup(r, 'createdby')?.name, state: 'erledigt', fileName: s(r.filename),

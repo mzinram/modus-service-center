@@ -1,9 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { DataProvider } from './data/provider';
-import type { Me } from './types';
+import type { Me, TicketScope } from './types';
+
+/** Vorauswahl der Ticketliste, z. B. aus einem Diagramm; eine leere Kunden-ID heißt „ohne Kunde“ */
+export interface TicketFilter { scope?: TicketScope; status?: number; customer?: { id: string; name: string } }
 
 export type Route =
-  | { to: 'start' | 'inbox' | 'tickets' | 'orders' }
+  | { to: 'start' | 'inbox' | 'orders' }
+  | { to: 'tickets'; filter?: TicketFilter }
   | { to: 'board'; workOrderId?: string }
   | { to: 'ticket'; id: string };
 
