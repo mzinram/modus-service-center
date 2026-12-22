@@ -228,6 +228,11 @@
           "entitySetName": "msdyn_requirementstatuses",
           "logicalName": "msdyn_requirementstatus",
           "isHidden": false
+        },
+        "sla_kpi_instanzen": {
+          "entitySetName": "slakpiinstances",
+          "logicalName": "slakpiinstance",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

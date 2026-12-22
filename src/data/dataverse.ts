@@ -1,10 +1,11 @@
+import { SLA_STATUS } from '../sla';
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
 import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
@@ -51,7 +52,7 @@ const lookup = (r: Row, col: string): Ref | undefined => {
 const TICKET_COLS = [
   'incidentid', 'ticketnumber', 'title', 'description', '_customerid_value', '_primarycontactid_value', '_ownerid_value', 'prioritycode', 'casetypecode',
   'caseorigincode', 'statecode', 'statuscode', '_subjectid_value', '_productid_value', 'productserialnumber', '_m365_primarekundenanlage_value',
-  '_mc_arbeitsauftragstyp_value', '_msdyn_incidenttype_value', 'mc_wunschzeitvon', 'mc_wunschzeitbis', 'responseby', 'resolveby', 'isescalated', 'createdon', 'modifiedon',
+  '_mc_arbeitsauftragstyp_value', '_msdyn_incidenttype_value', 'mc_wunschzeitvon', 'mc_wunschzeitbis', 'responseby', 'resolveby', 'isescalated', 'firstresponsesent', '_slaid_value', 'createdon', 'modifiedon',
 ];
 const toTicket = (r: Row): Ticket => ({
   id: String(r.incidentid), number: s(r.ticketnumber) ?? '–', title: s(r.title) ?? '(ohne Titel)', description: s(r.description),
@@ -59,7 +60,7 @@ const toTicket = (r: Row): Ticket => ({
   priority: n(r.prioritycode) ?? 2, type: n(r.casetypecode), origin: n(r.caseorigincode), state: n(r.statecode) ?? 0, status: n(r.statuscode) ?? 1,
   subject: lookup(r, 'subjectid'), product: lookup(r, 'productid'), serialNumber: s(r.productserialnumber), asset: lookup(r, 'm365_primarekundenanlage'),
   workOrderType: lookup(r, 'mc_arbeitsauftragstyp'), incidentType: lookup(r, 'msdyn_incidenttype'), wishFrom: s(r.mc_wunschzeitvon), wishTo: s(r.mc_wunschzeitbis),
-  responseBy: s(r.responseby), resolveBy: s(r.resolveby), escalated: r.isescalated === true, createdOn: String(r.createdon), modifiedOn: String(r.modifiedon),
+  responseBy: s(r.responseby), resolveBy: s(r.resolveby), escalated: r.isescalated === true, firstResponse: r.firstresponsesent === true, sla: lookup(r, 'slaid'), createdOn: String(r.createdon), modifiedOn: String(r.modifiedon),
 });
 
 const WO_COLS = [
@@ -250,6 +251,24 @@ export class DataverseProvider implements DataProvider {
     return id;
   }
 
+  async slas(ticketId: string): Promise<Sla[]> {
+    const [t, rows] = await Promise.all([
+      get('incidents', ticketId, { select: ['_firstresponsebykpiid_value', '_resolvebykpiid_value'] }),
+      list('slakpiinstances', { select: ['slakpiinstanceid', 'name', 'status', 'applicablefromvalue', 'warningtime', 'failuretime', 'succeededon', 'createdon'], filter: `_regarding_value eq ${ticketId} and status ne ${SLA_STATUS.canceled}`, orderBy: ['createdon desc'], top: 50 }),
+    ]);
+    const kind = (id: unknown): Sla['kind'] => (id === t._firstresponsebykpiid_value ? 'response' : id === t._resolvebykpiid_value ? 'resolve' : 'other');
+    const all = rows.map((r) => {
+      const k = kind(r.slakpiinstanceid);
+      return {
+        id: String(r.slakpiinstanceid), kind: k, name: { response: 'Erste Antwort', resolve: 'Lösung', other: s(r.name) ?? 'SLA' }[k], status: n(r.status) ?? SLA_STATUS.running,
+        start: s(r.applicablefromvalue) ?? s(r.createdon), warn: s(r.warningtime), due: s(r.failuretime), done: s(r.succeededon),
+      };
+    });
+    // Je Kennzahl nur die neueste Messung
+    const order = { response: 0, resolve: 1, other: 2 };
+    return all.filter((x, i) => all.findIndex((y) => y.name === x.name) === i).sort((a, b) => order[a.kind] - order[b.kind]);
+  }
+  async markFirstResponse(ticketId: string) { await update('incidents', ticketId, { firstresponsesent: true }); }
   async updateTicket(id: string, p: TicketPatch) {
     const rec: Row = {};
     const map: [keyof TicketPatch, string][] = [

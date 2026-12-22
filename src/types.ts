@@ -58,9 +58,15 @@ export interface Ticket {
   responseBy?: string;
   resolveBy?: string;
   escalated: boolean;
+  /** Erste Antwort an den Kunden ist erfolgt */
+  firstResponse?: boolean;
+  sla?: Ref;
   createdOn: string;
   modifiedOn: string;
 }
+
+/** Messung einer SLA am Ticket (slakpiinstance) */
+export interface Sla { id: string; kind: 'response' | 'resolve' | 'other'; name: string; status: number; start?: string; warn?: string; due?: string; done?: string }
 
 export type TicketPatch = Partial<
   Pick<Ticket, 'title' | 'description' | 'priority' | 'type' | 'origin' | 'status' | 'serialNumber' | 'wishFrom' | 'wishTo'>

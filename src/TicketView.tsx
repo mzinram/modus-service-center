@@ -21,6 +21,7 @@ import { StatusButton } from './components/StatusButton';
 import { ClockButton, TimeList } from './components/TimeClock';
 import { TicketFields } from './components/TicketFields';
 import { ServiceDialog, ServiceList } from './components/ServiceActivities';
+import { SlaBar } from './components/SlaBar';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
 type Tab = 'work' | 'log' | 'orders' | 'services' | 'times' | 'know' | 'facts';
@@ -70,6 +71,7 @@ export function TicketView({ id }: { id: string }) {
               {active && <button onClick={() => setDialog('assign')}><PersonSwapRegular />Zuweisen</button>}
             </div>
           </div>
+          <div className="sla-row" role="group" aria-label="SLA"><SlaBar t={t} onChanged={r.reload} /></div>
           <div className="tabs case-tabs" role="tablist" aria-label="Bereiche des Tickets">{tabs.map(([k, name, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{name}{!!n && <span className="count">{n}</span>}</button>)}</div>
         </>}
       </header>

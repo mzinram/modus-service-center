@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -16,6 +16,9 @@ export interface DataProvider {
   ticket(id: string): Promise<Ticket>;
   createTicket(t: NewTicket): Promise<string>;
   updateTicket(id: string, patch: TicketPatch): Promise<void>;
+  /** Laufende und beendete SLA-Messungen, abgebrochene nicht */
+  slas(ticketId: string): Promise<Sla[]>;
+  markFirstResponse(ticketId: string): Promise<void>;
   assignTicket(id: string, to: Ref): Promise<void>;
   resolveTicket(id: string, resolution: string, status: number): Promise<void>;
   cancelTicket(id: string): Promise<void>;

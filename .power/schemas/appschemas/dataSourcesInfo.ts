@@ -309,6 +309,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "slakpiinstances": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "slakpiinstanceid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "systemusers": {
     "tableId": "",
     "version": "",

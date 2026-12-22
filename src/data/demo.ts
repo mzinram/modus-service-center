@@ -1,8 +1,9 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, SERVICE_STATUS, STATUS } from '../config';
 import { minutesBetween } from '../format';
+import { SLA_STATUS } from '../sla';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
+  DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Sla, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
 import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
@@ -29,7 +30,7 @@ const STAGES = ['Identifizieren', 'Recherchieren', 'Abschließen'].map((n, i) =>
 
 const mk = (id: string, n: number, title: string, acc: number, prio: number, status: number, h: number, more: Partial<Ticket> = {}): Ticket => ({
   id, number: `CAS-0${n}-DEMO`, title, customer: ACCOUNTS[acc], contact: CONTACTS[acc], owner: ME, priority: prio, type: 2, origin: 2, state: 0, status,
-  escalated: false, createdOn: ago(h), modifiedOn: ago(h / 2), ...more,
+  escalated: false, sla: ref('sl', 'Ticket-SLA nach Priorität'), createdOn: ago(h), modifiedOn: ago(h / 2), ...more,
 });
 
 /** Beispieldaten für die lokale Entwicklung. Alles frei erfunden. */
@@ -132,6 +133,18 @@ export class DemoProvider implements DataProvider {
     if (n.source) await this.linkToTicket(n.source.kind, n.source.id, id);
     return id;
   }
+  async slas(id: string): Promise<Sla[]> {
+    const t = this.t(id), start = Date.parse(t.createdOn), answered = this.answered.get(id);
+    if (id === 'k4') return [];
+    const [answer, solve] = ({ 1: [60, 480], 2: [240, 1440], 3: [480, 2400] } as Record<number, number[]>)[t.priority];
+    const row = (kind: 'response' | 'resolve', name: string, min: number, ended?: number): Sla => {
+      const iso = (share: number) => new Date(start + min * share * 60000).toISOString(), due = Date.parse(iso(1)), met = !!ended && ended < due;
+      return { id: `${id}-${kind}`, kind, name, status: met ? SLA_STATUS.met : (ended ?? Date.now()) > due ? SLA_STATUS.missed : SLA_STATUS.running, start: iso(0), warn: iso(0.75), due: iso(1), done: met ? new Date(ended).toISOString() : undefined };
+    };
+    return [row('response', 'Erste Antwort', answer, answered), row('resolve', 'Lösung', solve, t.state === 1 ? Date.parse(t.modifiedOn) : undefined)];
+  }
+  private answered = new Map<string, number>();
+  async markFirstResponse(id: string) { this.answered.set(id, Date.now()); this.t(id).firstResponse = true; }
   async updateTicket(id: string, p: TicketPatch) {
     const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v ?? undefined]));
     Object.assign(this.t(id), clean, { modifiedOn: new Date().toISOString() });
