@@ -96,3 +96,16 @@ export const CHECK = { open: 600000000, no: 600000003, allDone: 600000000, requi
 export const TIME_TYPE_WORK = 192350000;
 /** Verwendung eines Wissensartikels am Ticket (knowledgearticleincident) */
 export const USAGE: Record<number, string> = { 1: 'Referenz', 2: 'Lösung', 3: 'Quelle' };
+
+/**
+ * Copilot-Studio-Agent im Ticket. Das sind öffentliche Kennungen, keine Geheimnisse.
+ * `clientId` ist die Anwendungs-ID der Entra-App-Registrierung (Plattform „Single-Page-Anwendung“, delegierte
+ * Berechtigung CopilotStudio.Copilots.Invoke). Solange sie leer ist, bleibt der Agent abgeschaltet.
+ */
+export const AGENT = {
+  name: 'MODUS Service Agent',
+  environmentId: '66b5f2af-c71f-e8df-a92c-7efc82da8e46',
+  schemaName: 'cr8cf_modusserviceagent_IRKcui',
+  tenantId: 'a5de6c8e-a0cc-437c-84c8-df39d877a94b',
+  clientId: '',
+};
