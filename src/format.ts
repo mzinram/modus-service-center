@@ -32,3 +32,8 @@ export function fmtClock(ms: number) {
   const sec = Math.max(0, Math.floor(ms / 1000)), p = (x: number) => String(x).padStart(2, '0');
   return `${Math.floor(sec / 3600)}:${p(Math.floor(sec / 60) % 60)}:${p(sec % 60)}`;
 }
+export function groupBy<T>(list: T[], key: (x: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const x of list) { const k = key(x); const g = groups.get(k); if (g) g.push(x); else groups.set(k, [x]); }
+  return groups;
+}

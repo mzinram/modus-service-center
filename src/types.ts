@@ -190,6 +190,11 @@ export interface Requirement {
 
 export interface Place { lat: number; lon: number; label: string }
 export interface Resource { id: string; name: string; kind?: string; color: string; person?: boolean; /** Startort laut Ressource: eigene Adresse oder Standort der Organisationseinheit */ home?: Place }
+/** Zuordnung zu einem Team (Crew) von Field Service mit Zeitraum */
+export interface Membership { id: string; teamId: string; teamName: string; /** falsch bei Pools und deaktivierten Teams */ crew: boolean; person: Ref; leader: boolean; start: string; end: string }
+export interface TeamMember { id: string; leader: boolean }
+/** Team, wie es an einem Tag besetzt ist */
+export interface DayTeam { id: string; name: string; /** Leitung zuerst */ members: Membership[]; /** gilt nicht genau für diesen Tag und wird deshalb in Field Service gepflegt */ fixed: boolean }
 export interface Absence { id: string; resourceId: string; name: string; start: string; end: string }
 
 export interface Booking {
@@ -203,6 +208,8 @@ export interface Booking {
   /** Field-Service-Status 690970000 … 690970005 */
   phase: number;
   workOrder?: Ref;
+  /** Buchungen der übrigen Teammitglieder für denselben Einsatz. Zeit und Status gelten immer für alle. */
+  mates?: { id: string; resourceId: string; name: string; phase: number }[];
   /** Fahrzeit in Minuten; sie liegt am Anfang der Buchung */
   travel?: number;
   account?: string;

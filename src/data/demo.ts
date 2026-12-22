@@ -2,10 +2,10 @@ import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
 import { minutesBetween } from '../format';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
+  DayTeam, Membership, TeamMember, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
-import { articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
+import { checkTeamMove, nextTeamName, articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const at = (day: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -240,20 +240,36 @@ export class DemoProvider implements DataProvider {
   async bookings(f: string, t: string) { return copy(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
   async bookingDate(id: string) { return this.books.find((b) => b.workOrder?.id === id)?.start; }
   async requirements() { return copy(this.reqs); }
-  async book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number) {
-    const id = uid();
+  private groups: Membership[] = [{ id: 'g0', teamId: 'c9', teamName: 'Servicefahrzeug 1', crew: false, person: { id: 't4', name: 'Servicefahrzeug 1' }, leader: false, start: at(-30, 0), end: at(300, 0) }];
+  private crews: string[] = [];
+  async memberships(f: string, t: string) { return copy(this.groups.filter((g) => g.start < t && g.end > f)); }
+  async saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam) {
+    const [f, t] = [start.toISOString(), end.toISOString()], others = this.groups.filter((g) => g.start < t && g.end > f && g.teamId !== current?.id);
+    const nameOf = (id: string) => this.res.find((r) => r.id === id)?.name ?? '–';
+    const taken = members.find((m) => others.some((g) => g.person.id === m.id));
+    if (taken) throw new Error(`Die Ressource „${nameOf(taken.id)}“ ist zu der Zeit bereits einer Gruppe zugewiesen.`);
+    let name = current?.name ?? this.crews.find((c) => !others.some((g) => g.teamName === c));
+    if (!name) this.crews.push(name = nextTeamName(this.crews));
+    const teamName = name;
+    this.groups = [...this.groups.filter((g) => !current?.members.some((m) => m.id === g.id)), ...members.map((m) => ({ id: uid(), teamId: `team-${teamName}`, teamName, crew: true, person: { id: m.id, name: nameOf(m.id) }, leader: m.leader, start: f, end: t }))];
+  }
+  async dissolveTeam(team: DayTeam) { this.groups = this.groups.filter((g) => !team.members.some((m) => m.id === g.id)); }
+  async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
     const { account, accountId, city, address, lat, lon, ticketId } = r;
     this.reqs = this.reqs.filter((x) => x.id !== r.id);
-    this.books.push({ id, name: r.name, travel, resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account, accountId, city, address, lat, lon, ticketId });
+    const people = typeof who === 'string' ? [{ id: uid(), resourceId: who, name: '', phase: PHASE.scheduled as number }] : who.members.map((m) => ({ id: uid(), resourceId: m.person.id, name: m.person.name, phase: PHASE.scheduled as number }));
+    for (const p of people) this.books.push({ id: p.id, name: r.name, travel, resourceId: p.resourceId, start: start.toISOString(), end: end.toISOString(), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: r.workOrder, account, accountId, city, address, lat, lon, ticketId, mates: people.length > 1 ? people.filter((x) => x !== p) : undefined });
     const w = this.wos.find((x) => x.id === r.workOrder.id); if (w) Object.assign(w, { systemStatus: 690970001, statusName: 'Geplant' });
-    return id;
+    return people[0].id;
   }
+  private sameTeam(b: Booking) { const ids = [b.id, ...(b.mates ?? []).map((m) => m.id)]; return this.books.filter((x) => ids.includes(x.id)); }
   async moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel = b.travel) {
-    Object.assign(this.books.find((x) => x.id === b.id)!, { resourceId, travel, start: start.toISOString(), end: end.toISOString() });
+    checkTeamMove(b, resourceId);
+    for (const x of this.sameTeam(b)) Object.assign(x, { ...(!b.mates && { resourceId }), travel, start: start.toISOString(), end: end.toISOString() });
   }
   async setBookingStatus(b: Booking, statusId: string) {
     const s = (await this.bookingStatuses()).find((x) => x.id === statusId)!;
-    Object.assign(this.books.find((x) => x.id === b.id)!, { statusId, statusName: s.name, phase: s.phase });
+    for (const x of this.sameTeam(b)) Object.assign(x, { statusId, statusName: s.name, phase: s.phase, mates: x.mates?.map((m) => ({ ...m, phase: s.phase })) });
     if (s.phase === PHASE.canceled && b.workOrder) this.reqs.unshift({ id: uid(), name: b.name, duration: (Date.parse(b.end) - Date.parse(b.start)) / 60000 - (b.travel ?? 0), workOrder: b.workOrder, account: b.account, accountId: b.accountId, city: b.city, address: b.address, lat: b.lat, lon: b.lon, createdOn: new Date().toISOString() });
   }
   async absences(f: string, t: string) { return copy(this.off.filter((o) => o.start < t && o.end > f)); }

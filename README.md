@@ -70,6 +70,8 @@ npx pa app push
 - **Umsatzsteuercode:** Field Service lehnt steuerpflichtige Arbeitsaufträge ohne Code ab. Die App nimmt den Code der Firma, sonst den einzigen aktiven Code der Umgebung.
 - **Anlage am Ticket** ist das Feld für die primäre Kundenanlage. Weitere über die N:N-Beziehung verknüpfte Anlagen werden nur angezeigt.
 - **Das Ticketfeld `modus_arbeitsauftragerstellen`** setzt die App absichtlich nicht. Es startet einen Workflow, der einen zweiten Arbeitsauftrag anlegen würde.
+- **Tagesteams** sind Ressourcen vom Typ „Team“ (Crew) namens „Tagesteam 1“, „Tagesteam 2“ und so weiter. Die App legt sie bei Bedarf an und verwendet sie wieder. Die Besetzung steht in `bookableresourcegroup` und gilt genau einen Tag. Field Service lässt jede Ressource zur selben Zeit nur in einer Gruppe zu, auch wenn das Team deaktiviert ist.
+- **Teamtermine** sind je Mitglied eine Buchung mit gemeinsamem Buchungskopf (`Header`), `msdyn_resourcegroup` und `msdyn_crewmembertype`. Verschieben, Dauer, Status und Storno gelten für alle. Field Service zählt die gebuchten Stunden aller Mitglieder auf die Dauer des Bedarfs an.
 - **Die Plantafel** prüft keine Arbeitszeitkalender oder Qualifikationen. Überschneidungen zeigt sie nebeneinander an, bei Abwesenheiten (`msdyn_timeoffrequest`) warnt sie.
 - **Fahrzeiten** liegen wie in Field Service am Anfang der Buchung: Der Beginn ist die Abfahrt, `msdyn_estimatedarrivaltime` die Ankunft.
 - **Karte und Fahrstrecke** kommen von Azure Maps. Der Schlüssel steht in der Umgebungsvariable `modus_AzureMapsKey`; `https://atlas.microsoft.com` muss in der Content Security Policy der Umgebung unter `img-src` und `connect-src` stehen. Ohne Route schätzt die App die Fahrzeit nach Entfernung.

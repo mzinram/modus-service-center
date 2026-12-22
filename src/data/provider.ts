@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamMember,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -85,9 +85,17 @@ export interface DataProvider {
   /** Beginn der letzten Buchung eines Arbeitsauftrags, um in der Plantafel dorthin zu springen */
   bookingDate(workOrderId: string): Promise<string | undefined>;
   requirements(): Promise<Requirement[]>;
-  /** Bucht einen Bedarf und liefert die ID der Buchung. `travel` ist die Fahrzeit in Minuten am Anfang der Buchung. */
-  book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number): Promise<string>;
+  /** Zuordnungen zu Teams und Pools, die den Zeitraum berühren */
+  memberships(fromIso: string, toIso: string): Promise<Membership[]>;
+  /** Bildet ein Team für den Zeitraum oder ändert mit `current` ein bestehendes. Genau ein Mitglied leitet. */
+  saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam): Promise<void>;
+  /** Löst das Team auf; Buchungen bleiben bei den Personen */
+  dissolveTeam(team: DayTeam): Promise<void>;
+  /** Bucht einen Bedarf und liefert die ID der (ersten) Buchung. Ein Team bekommt je Mitglied eine Buchung. `travel` ist die Fahrzeit in Minuten am Anfang der Buchung. */
+  book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number): Promise<string>;
+  /** Verschiebt bei einem Team die Buchungen aller Mitglieder */
   moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel?: number): Promise<void>;
+  /** Gilt bei einem Team für alle Mitglieder */
   setBookingStatus(b: Booking, statusId: string): Promise<void>;
   absences(fromIso: string, toIso: string): Promise<Absence[]>;
 

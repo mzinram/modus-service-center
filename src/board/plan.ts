@@ -1,5 +1,6 @@
 import { BOARD, PHASE } from '../config';
-import type { Absence, Booking, Place, Requirement, Resource } from '../types';
+import type { Absence, Booking, DayTeam, Membership, Place, Requirement, Resource } from '../types';
+import { groupBy } from '../format';
 import { roadMinutes } from './geo';
 
 export const MIN = 60_000;
@@ -81,3 +82,25 @@ export function suggest(req: Requirement, resources: Resource[], bookings: Booki
   }
   return found.sort((a, b) => a.rank - b.rank).slice(0, 4);
 }
+
+/** Teams, die an diesem Tag mit mindestens zwei Ressourcen besetzt sind */
+export function dayTeams(all: Membership[], day: Date): DayTeam[] {
+  const from = startOfDay(day).getTime(), to = addDays(startOfDay(day), 1).getTime();
+  const today = all.filter((m) => m.crew && Date.parse(m.start) < to && Date.parse(m.end) > from);
+  return [...groupBy(today, (m) => m.teamId)].filter(([, m]) => new Set(m.map((x) => x.person.id)).size > 1).map(([id, m]) => ({
+    id, name: m[0].teamName, members: m.sort((a, b) => Number(b.leader) - Number(a.leader) || a.person.name.localeCompare(b.person.name, 'de')),
+    fixed: m.some((x) => Date.parse(x.start) !== from || Date.parse(x.end) !== to),
+  })).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+}
+
+export interface Leg { req: Requirement; start: Date; end: Date; travel?: number }
+/** Plant mehrere Aufträge nacheinander in ihrer Reihenfolge, mit geschätzter Fahrzeit und um belegte Zeiten herum. */
+export function chain(reqs: Requirement[], start: Date, people: string[], home: Resource['home'], bookings: Booking[], absences: Absence[]): Leg[] {
+  const own = bookings.filter((b) => people.includes(b.resourceId));
+  const before = own.filter((b) => located(b) && sameDay(new Date(b.end), start) && Date.parse(b.end) <= start.getTime()).sort((a, b) => a.end.localeCompare(b.end)).at(-1);
+  let at: Pick<Place, 'lat' | 'lon'> | undefined = before && located(before) ? before : home;
+  const drives = reqs.map((r) => { if (!located(r)) return undefined; const d = at && roadMinutes(at, r); at = r; return d; });
+  const slots = timetable(start.getTime(), reqs.map((r, i) => ({ minutes: r.duration, drive: drives[i] ?? 0 })), [...own, ...absences.filter((a) => people.includes(a.resourceId))].map(spanOf));
+  return slots.map((x, i) => ({ req: reqs[i], start: new Date(x.depart), end: new Date(x.end), travel: drives[i] == null ? undefined : (x.arrive - x.depart) / MIN }));
+}
+export const crewText = (t: DayTeam) => t.members.map((m) => m.person.name).join(', ');

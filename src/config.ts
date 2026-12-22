@@ -32,6 +32,9 @@ export const TOUR_STATUS: Record<number, string> = { 425670000: 'Geplant', 42567
 export const TOUR_PLANNED = 425670000;
 export const STOP_STATUS: Record<number, string> = { 425670000: 'Offen', 425670001: 'Besucht', 425670002: 'Übersprungen' };
 export const STOP_OPEN = 425670000;
+/** Tagesteams sind Ressourcen vom Typ „Team“ (Crew) mit diesem Namen und einer Nummer. Die Mitglieder gelten nur für einen Tag. */
+export const DAY_TEAM = 'Tagesteam';
+export const CREW = { type: 6, leader: 192350000, member: 192350001, leaderStrategy: 192350001 } as const;
 /** Umgebungsvariable mit dem Azure-Maps-Schlüssel, gemeinsam mit der Besuchsbericht-App */
 export const MAP_KEY_VARIABLE = 'modus_AzureMapsKey';
 

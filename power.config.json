@@ -203,6 +203,16 @@
           "entitySetName": "languagelocale",
           "logicalName": "languagelocale",
           "isHidden": false
+        },
+        "buchbareressourcengruppen": {
+          "entitySetName": "bookableresourcegroups",
+          "logicalName": "bookableresourcegroup",
+          "isHidden": false
+        },
+        "kopfzeilenf_rbuchbareressourcenbuchungen": {
+          "entitySetName": "bookableresourcebookingheaders",
+          "logicalName": "bookableresourcebookingheader",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

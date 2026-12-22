@@ -1,14 +1,14 @@
 import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
-import { CHECK, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
-import { minutesBetween } from '../format';
+import { CHECK, CREW, DAY_TEAM, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
+import { groupBy, minutesBetween } from '../format';
 import type {
-  Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, DayTeam, Membership, TeamMember, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
-import { articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
+import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, RESOURCE_COLORS } from './shared';
 import { toText } from './text';
 
 type Row = Record<string, unknown>;
@@ -574,7 +574,8 @@ export class DataverseProvider implements DataProvider {
   // ---------- Plantafel ----------
   async resources(): Promise<Resource[]> {
     const rows = await list('bookableresources', { select: ['bookableresourceid', 'name', 'resourcetype', 'msdyn_startlocation'], expand: ['UserId($select=address1_latitude,address1_longitude,address1_composite)', 'msdyn_OrganizationalUnit($select=msdyn_name,msdyn_latitude,msdyn_longitude)'], filter: 'statecode eq 0 and msdyn_displayonscheduleboard eq true', orderBy: ['name asc'], top: 200 });
-    return rows.map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
+    // Tagesteams zeigt die Plantafel nur an Tagen, an denen sie besetzt sind
+    return rows.filter((r) => r.resourcetype !== CREW.type || !s(r.name)?.startsWith(DAY_TEAM)).map((r, i) => ({ id: String(r.bookableresourceid), name: s(r.name) ?? '–', kind: label(r, 'resourcetype'), person: r.resourcetype === 3, home: startPlace(r), color: RESOURCE_COLORS[i % RESOURCE_COLORS.length] }));
   }
   private statuses?: Promise<BookingStatus[]>;
   bookingStatuses() {
@@ -585,16 +586,22 @@ export class DataverseProvider implements DataProvider {
   }
   async bookings(from: string, to: string): Promise<Booking[]> {
     const rows = await list('bookableresourcebookings', {
-      select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', 'msdyn_latitude', 'msdyn_longitude', '_resource_value', '_bookingstatus_value'],
+      select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', 'msdyn_latitude', 'msdyn_longitude', '_resource_value', '_bookingstatus_value', '_header_value', 'msdyn_crewmembertype', '_msdyn_resourcegroup_value'],
       expand: ['BookingStatus($select=status,msdyn_fieldservicestatus)', `msdyn_workorder($select=${PLACE_COLS})`],
       filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 1000,
     });
-    return rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3).map((r) => {
+    const active = rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3);
+    const phaseOf = (r: Row) => n((r.BookingStatus as Row | null)?.msdyn_fieldservicestatus) ?? PHASE.scheduled;
+    // Buchungen eines Teams hängen am selben Buchungskopf und nennen das Team
+    const crew = groupBy(active.filter((r) => r._header_value && r._msdyn_resourcegroup_value && (r.msdyn_crewmembertype === CREW.leader || r.msdyn_crewmembertype === CREW.member)), (r) => String(r._header_value));
+    return active.map((r) => {
+      const mates = crew.get(String(r._header_value))?.filter((x) => x !== r && x._resource_value !== r._resource_value && x._msdyn_resourcegroup_value === r._msdyn_resourcegroup_value);
       const wo = r.msdyn_workorder as Row | null;
       const status = lookup(r, 'bookingstatus');
       return {
         id: String(r.bookableresourcebookingid), name: s(r.name) ?? '–', resourceId: String(r._resource_value), start: String(r.starttime), end: String(r.endtime),
-        statusId: status?.id, statusName: status?.name, phase: n((r.BookingStatus as Row | null)?.msdyn_fieldservicestatus) ?? PHASE.scheduled, travel: n(r.msdyn_estimatedtravelduration),
+        statusId: status?.id, statusName: status?.name, phase: phaseOf(r),
+        mates: mates?.length && r._msdyn_resourcegroup_value ? mates.map((x) => ({ id: String(x.bookableresourcebookingid), resourceId: String(x._resource_value), name: lookup(x, 'resource')?.name ?? '–', phase: phaseOf(x) })) : undefined, travel: n(r.msdyn_estimatedtravelduration),
         workOrder: wo ? { id: String(wo.msdyn_workorderid), name: String(wo.msdyn_name) } : undefined, ...(wo ? place(wo) : { lat: n(r.msdyn_latitude), lon: n(r.msdyn_longitude) }),
       };
     });
@@ -620,23 +627,111 @@ export class DataverseProvider implements DataProvider {
       };
     });
   }
-  async book(r: Requirement, resourceId: string, start: Date, end: Date, travel?: number) {
+  async memberships(from: string, to: string): Promise<Membership[]> {
+    const rows = await list('bookableresourcegroups', {
+      select: ['bookableresourcegroupid', 'fromdate', 'todate', 'msdyn_crewmembertype', '_parentresource_value', '_childresource_value'], expand: ['ParentResource($select=resourcetype,statecode)'],
+      filter: `statecode eq 0 and fromdate lt ${to} and todate gt ${from}`, orderBy: ['fromdate asc'], top: 500,
+    });
+    return rows.flatMap((r) => {
+      const team = lookup(r, 'parentresource'), person = lookup(r, 'childresource');
+      // Auch deaktivierte Teams belegen ihre Mitglieder noch, angezeigt werden sie nicht
+      const parent = r.ParentResource as Row | null;
+      return team && person ? [{ id: String(r.bookableresourcegroupid), teamId: team.id, teamName: team.name, crew: parent?.resourcetype === CREW.type && parent.statecode === 0, person, leader: r.msdyn_crewmembertype === CREW.leader, start: String(r.fromdate), end: String(r.todate) }] : [];
+    });
+  }
+  /** Ein Tagesteam, das im Zeitraum noch niemand nutzt. Sind alle belegt, entsteht ein neues. */
+  private async freeTeam(start: Date, end: Date, leaderId: string): Promise<Ref> {
+    const [teams, used] = await Promise.all([
+      list('bookableresources', { select: ['bookableresourceid', 'name'], filter: `statecode eq 0 and resourcetype eq ${CREW.type} and startswith(name,'${DAY_TEAM}')`, orderBy: ['name asc'], top: 200 }),
+      this.memberships(start.toISOString(), end.toISOString()),
+    ]);
+    const free = teams.find((t) => !used.some((m) => m.teamId === t.bookableresourceid));
+    if (free) return { id: String(free.bookableresourceid), name: String(free.name) };
+    const { timezone } = await get('bookableresources', leaderId, { select: ['timezone'] });
+    const id = crypto.randomUUID(), name = nextTeamName(teams.map((t) => String(t.name)));
+    await create('bookableresources', { bookableresourceid: id, name, resourcetype: CREW.type, timezone, msdyn_crewstrategy: CREW.leaderStrategy, msdyn_displayonscheduleboard: true });
+    return { id, name };
+  }
+  async saveTeam(start: Date, end: Date, members: TeamMember[], current?: DayTeam) {
+    const leader = members.find((m) => m.leader)!.id;
+    const team = current ?? await this.freeTeam(start, end, leader);
+    const added: string[] = [];
+    try {
+      for (const m of [...members].sort((a, b) => Number(b.leader) - Number(a.leader))) {
+        if (current?.members.some((x) => x.person.id === m.id)) continue;
+        const id = crypto.randomUUID();
+        await create('bookableresourcegroups', {
+          bookableresourcegroupid: id, name: team.name, fromdate: start.toISOString(), todate: end.toISOString(), msdyn_crewmembertype: m.leader && !current ? CREW.leader : CREW.member,
+          'ParentResource@odata.bind': bind('bookableresources', team.id), 'ChildResource@odata.bind': bind('bookableresources', m.id),
+        });
+        added.push(id);
+        if (current && m.leader) { await this.passLead(current, undefined); await update('bookableresourcegroups', id, { msdyn_crewmembertype: CREW.leader }); }
+      }
+    } catch (e) {
+      await Promise.allSettled(added.map((id) => remove('bookableresourcegroups', id)));
+      throw e;
+    }
+    if (!current) return;
+    if (current.members.some((x) => x.person.id === leader)) await this.passLead(current, leader);
+    for (const x of current.members) if (!members.some((m) => m.id === x.person.id)) await remove('bookableresourcegroups', x.id);
+  }
+  /** Field Service erlaubt nur eine Leitung, deshalb erst die bisherige zurückstufen */
+  private async passLead(team: DayTeam, leader?: string) {
+    for (const x of team.members) if (x.leader && x.person.id !== leader) await update('bookableresourcegroups', x.id, { msdyn_crewmembertype: CREW.member });
+    const next = team.members.find((x) => x.person.id === leader);
+    if (next && !next.leader) await update('bookableresourcegroups', next.id, { msdyn_crewmembertype: CREW.leader });
+  }
+  async dissolveTeam(team: DayTeam) { for (const m of team.members) await remove('bookableresourcegroups', m.id); }
+
+  async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
     const status = (await this.bookingStatuses()).find((x) => x.phase === PHASE.scheduled);
     if (!status) throw new Error('In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
-    const id = crypto.randomUUID();
-    await create('bookableresourcebookings', {
-      bookableresourcebookingid: id, ...travelCols(start, travel), name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000), bookingtype: 1,
-      'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
-      'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder.id), 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', r.id),
-    });
-    return id;
+    const time = { name: r.name, starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
+    const add = async (resourceId: string, extra: Row = {}) => {
+      const id = crypto.randomUUID();
+      await create('bookableresourcebookings', {
+        bookableresourcebookingid: id, ...travelCols(start, travel), ...time, bookingtype: 1, ...extra,
+        'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
+        'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder.id), 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', r.id),
+      });
+      return id;
+    };
+    if (typeof who === 'string') return add(who);
+    const header = crypto.randomUUID(), done: string[] = [];
+    try {
+      await create('bookableresourcebookingheaders', { bookableresourcebookingheaderid: header, ...time });
+      for (const m of who.members) done.push(await add(m.person.id, {
+        'Header@odata.bind': bind('bookableresourcebookingheaders', header), 'msdyn_resourcegroup@odata.bind': bind('bookableresources', who.id), msdyn_crewmembertype: m.leader ? CREW.leader : CREW.member,
+      }));
+      // Falls Field Service einen eigenen Buchungskopf vergeben hat, gehören die Buchungen sonst nicht zusammen
+      const rows = await list('bookableresourcebookings', { select: ['bookableresourcebookingid', '_header_value'], filter: done.map((id) => `bookableresourcebookingid eq ${id}`).join(' or '), top: 50 });
+      for (const x of rows) if (x._header_value !== header) await update('bookableresourcebookings', String(x.bookableresourcebookingid), { 'Header@odata.bind': bind('bookableresourcebookingheaders', header) });
+    } catch (e) {
+      // Entweder ist das ganze Team gebucht oder niemand
+      for (const id of done) await remove('bookableresourcebookings', id).catch(() => undefined);
+      await remove('bookableresourcebookingheaders', header).catch(() => undefined);
+      throw e;
+    }
+    return done[0];
   }
   async moveBooking(b: Booking, resourceId: string, start: Date, end: Date, travel = b.travel) {
-    const rec: Row = { ...travelCols(start, travel), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
-    if (resourceId !== b.resourceId) rec['Resource@odata.bind'] = bind('bookableresources', resourceId);
-    await update('bookableresourcebookings', b.id, rec);
+    checkTeamMove(b, resourceId);
+    const rec = (from: Date, to: Date, drive?: number): Row => ({ ...travelCols(from, drive), starttime: from.toISOString(), endtime: to.toISOString(), duration: Math.round((to.getTime() - from.getTime()) / 60000) });
+    await this.forTeam(b, (id) => update('bookableresourcebookings', id, { ...rec(start, end, travel), ...(resourceId !== b.resourceId && { 'Resource@odata.bind': bind('bookableresources', resourceId) }) }),
+      (id) => update('bookableresourcebookings', id, rec(new Date(b.start), new Date(b.end), b.travel)));
   }
-  async setBookingStatus(b: Booking, statusId: string) { await update('bookableresourcebookings', b.id, { 'BookingStatus@odata.bind': bind('bookingstatuses', statusId) }); }
+  async setBookingStatus(b: Booking, statusId: string) {
+    const set = (to?: string) => (id: string) => update('bookableresourcebookings', id, { 'BookingStatus@odata.bind': bind('bookingstatuses', to) });
+    await this.forTeam(b, set(statusId), set(b.statusId));
+  }
+  /** Ändert alle Buchungen eines Teams. Scheitert eine, werden die übrigen zurückgesetzt. */
+  private async forTeam(b: Booking, change: (id: string) => Promise<unknown>, undo: (id: string) => Promise<unknown>) {
+    const done: string[] = [];
+    try { for (const id of [b.id, ...(b.mates ?? []).map((m) => m.id)]) { await change(id); done.push(id); } } catch (e) {
+      for (const id of done) await undo(id).catch(() => undefined);
+      throw e;
+    }
+  }
   /** Ohne Filter auf den Status: Field Service setzt genehmigte Anträge auf „Inaktiv“, offene stehen auf „Aktiv“. */
   async absences(from: string, to: string): Promise<Absence[]> {
     const rows = await list('msdyn_timeoffrequests', { select: ['msdyn_timeoffrequestid', 'msdyn_name', 'msdyn_starttime', 'msdyn_endtime', '_msdyn_resource_value', 'mc_typ'], filter: `msdyn_starttime lt ${to} and msdyn_endtime gt ${from}`, top: 500 });

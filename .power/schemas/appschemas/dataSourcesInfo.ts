@@ -26,10 +26,24 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "bookableresourcebookingheaders": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "bookableresourcebookingheaderid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "bookableresourcebookings": {
     "tableId": "",
     "version": "",
     "primaryKey": "bookableresourcebookingid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "bookableresourcegroups": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "bookableresourcegroupid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },
