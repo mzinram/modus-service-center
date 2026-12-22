@@ -120,6 +120,27 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "knowledgearticleincidents": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "knowledgearticleincidentid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "knowledgearticles": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "knowledgearticleid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "languagelocale": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "languagelocaleid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "mc_cl_items": {
     "tableId": "",
     "version": "",

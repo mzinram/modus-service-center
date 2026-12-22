@@ -1,11 +1,11 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, STATUS } from '../config';
 import { minutesBetween } from '../format';
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
-import { RESOURCE_COLORS } from './shared';
+import { articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const at = (day: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -155,6 +155,26 @@ export class DemoProvider implements DataProvider {
   async saveCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
   async addCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
   async removeCheckItem(listId: string, _x: CheckItem, all: CheckItem[]) { this.setChecks(listId, all); }
+
+  private wiki: ArticleDetail[] = [
+    { id: 'w1', title: 'Hochdruckstörung an Verbundanlagen beheben', summary: 'Kondensator reinigen, Lüfter und Druckschalter prüfen', published: true, stateName: 'Veröffentlicht', internal: false, modifiedOn: ago(700), number: 'KA-01001', version: '2.0', html: articleHtml('Die Anlage schaltet mit Hochdruckstörung ab.', '1. Kondensator auf Verschmutzung prüfen und reinigen.\n2. Laufrichtung und Drehzahl der Lüfter prüfen.\n3. Druckschalter messen und Störung zurücksetzen.') },
+    { id: 'w2', title: 'Kühlanlage nach Stromausfall wieder in Betrieb nehmen', summary: 'Reihenfolge beim Wiederanlauf', published: true, stateName: 'Veröffentlicht', internal: true, modifiedOn: ago(1500), number: 'KA-01002', version: '1.1', html: articleHtml('', 'Verdichter nacheinander zuschalten und Drücke beobachten.') },
+    { id: 'w3', title: 'Etagenofen: ungleichmäßige Backergebnisse', summary: 'Umluft und Türdichtung prüfen', published: true, stateName: 'Veröffentlicht', internal: false, modifiedOn: ago(300), number: 'KA-01003', version: '1.0', html: articleHtml('Die Bräunung ist je Etage verschieden.', 'Türdichtung und Umluftgebläse prüfen.') },
+  ];
+  private links: (LinkedArticle & { ticketId: string })[] = [];
+  private wikiFind = (words: string[]) => copy(this.wiki.filter((a) => a.published && words.some((w) => `${a.title} ${a.summary} ${a.html}`.toLowerCase().includes(w))));
+  async searchArticles(q: string) { return this.wikiFind([q.toLowerCase()]); }
+  async suggestArticles(text: string) { return this.wikiFind(keywordsOf(text)); }
+  async article(id: string) { return copy(this.wiki.find((a) => a.id === id)!); }
+  async ticketArticles(id: string) { return copy(this.links.filter((l) => l.ticketId === id)); }
+  async linkArticle(ticketId: string, articleId: string, usage: number) { this.links.unshift({ id: uid(), ticketId, usage, article: this.wiki.find((a) => a.id === articleId)! }); }
+  async setArticleUsage(linkId: string, usage: number) { this.links.find((l) => l.id === linkId)!.usage = usage; }
+  async unlinkArticle(linkId: string) { this.links = this.links.filter((l) => l.id !== linkId); }
+  async createArticle(ticketId: string, a: NewArticle) {
+    const id = uid();
+    this.wiki.push({ id, title: a.title, summary: a.solution.slice(0, 150), published: false, stateName: a.review ? 'Prüfung erforderlich' : 'Vorgeschlagen', internal: a.internal, modifiedOn: new Date().toISOString(), version: '1.0', html: articleHtml(a.problem, a.solution) });
+    await this.linkArticle(ticketId, id, 3);
+  }
 
   private times: TimeEntry[] = [{ id: 'z1', ticket: ref('k1', 'Kühlanlage meldet Hochdruckstörung'), start: ago(4), end: ago(3.5), minutes: 30, note: 'Fehlerspeicher ausgelesen', by: ME.name }];
   async running() { return copy(this.times.find((x) => !x.end) ?? null); }

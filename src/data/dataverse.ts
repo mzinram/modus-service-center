@@ -4,11 +4,11 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { CHECK, MAP_KEY_VARIABLE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { minutesBetween } from '../format';
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
-import { RESOURCE_COLORS } from './shared';
+import { articleHtml, keywordsOf, RESOURCE_COLORS } from './shared';
 import { toText } from './text';
 
 type Row = Record<string, unknown>;
@@ -116,6 +116,12 @@ const MAIL_COLS = ['sender', 'torecipients', '_emailsender_value'];
 const address = (name?: string, addr?: string) => (name && addr && name.toLowerCase() !== addr.toLowerCase() ? `${name} <${addr}>` : name ?? addr);
 const sender = (r: Row) => address(lookup(r, 'emailsender')?.name, s(r.sender));
 const recipients = (r: Row) => s(r.torecipients)?.split(';').map((x) => x.trim()).filter(Boolean).join('; ');
+const ARTICLE_COLS = ['knowledgearticleid', 'title', 'description', 'statecode', 'statuscode', 'isinternal', 'modifiedon'];
+const ARTICLE_TEXT = ['title', 'keywords', 'description', 'content'];
+const ARTICLE_NEEDS_REVIEW = 3;
+const toArticle = (r: Row): Article => ({
+  id: String(r.knowledgearticleid), title: s(r.title) ?? '(ohne Titel)', summary: s(r.description), published: r.statecode === 3, stateName: label(r, 'statuscode') ?? 'Entwurf', internal: r.isinternal === true, modifiedOn: String(r.modifiedon),
+});
 const TIME_COLS = ['msdyn_timeentryid', 'msdyn_start', 'msdyn_end', 'msdyn_duration', 'msdyn_externaldescription', '_modus_anfrageid_value', '_ownerid_value'];
 
 export class DataverseProvider implements DataProvider {
@@ -334,6 +340,49 @@ export class DataverseProvider implements DataProvider {
   }
   async addCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await this.createItem(listId, x); await this.listState(listId, all); }
   async removeCheckItem(listId: string, x: CheckItem, all: CheckItem[]) { await remove('mc_cl_items', x.id); await this.listState(listId, all); }
+
+  // ---------- Wissen ----------
+  private articles = async (filter: string) => (await list('knowledgearticles', { select: ARTICLE_COLS, filter: `statecode eq 3 and isrootarticle eq false and islatestversion eq true and (${filter})`, orderBy: ['modifiedon desc'], top: 50 })).map(toArticle);
+  async searchArticles(q: string) { return this.articles(ARTICLE_TEXT.map((c) => `contains(${c},'${quote(q)}')`).join(' or ')); }
+  async suggestArticles(text: string) {
+    const words = keywordsOf(text);
+    if (!words.length) return [];
+    const rows = await this.articles(words.flatMap((w) => ['title', 'keywords'].map((c) => `contains(${c},'${quote(w)}')`)).join(' or '));
+    const score = (a: Article) => words.filter((w) => a.title.toLowerCase().includes(w)).length;
+    return rows.sort((a, b) => score(b) - score(a)).slice(0, 8);
+  }
+  async article(id: string): Promise<ArticleDetail> {
+    const r = await get('knowledgearticles', id, { select: [...ARTICLE_COLS, 'content', 'articlepublicnumber', 'majorversionnumber', 'minorversionnumber'] });
+    return { ...toArticle(r), html: s(r.content) ?? '', number: s(r.articlepublicnumber), version: `${r.majorversionnumber}.${r.minorversionnumber}` };
+  }
+  async ticketArticles(ticketId: string): Promise<LinkedArticle[]> {
+    const rows = await list('knowledgearticleincidents', { select: ['knowledgearticleincidentid', 'knowledgeusage', '_knowledgearticleid_value'], filter: `_incidentid_value eq ${ticketId} and statecode eq 0`, orderBy: ['createdon desc'], top: 50 });
+    const ids = [...new Set(rows.map((r) => s(r._knowledgearticleid_value)).filter((x) => x !== undefined))];
+    if (!ids.length) return [];
+    const found = new Map((await list('knowledgearticles', { select: ARTICLE_COLS, filter: ids.map((x) => `knowledgearticleid eq ${x}`).join(' or ') })).map((r) => [String(r.knowledgearticleid), toArticle(r)]));
+    return rows.flatMap((r) => { const article = found.get(String(r._knowledgearticleid_value)); return article ? [{ id: String(r.knowledgearticleincidentid), usage: n(r.knowledgeusage) ?? 1, article }] : []; });
+  }
+  async linkArticle(ticketId: string, articleId: string, usage: number) {
+    await create('knowledgearticleincidents', { knowledgeusage: usage, 'incidentid@odata.bind': bind('incidents', ticketId), 'knowledgearticleid@odata.bind': bind('knowledgearticles', articleId) });
+  }
+  async setArticleUsage(linkId: string, usage: number) { await update('knowledgearticleincidents', linkId, { knowledgeusage: usage }); }
+  async unlinkArticle(linkId: string) { await remove('knowledgearticleincidents', linkId); }
+  async createArticle(ticketId: string, a: NewArticle) {
+    const [lang] = await list('languagelocale', { select: ['languagelocaleid'], filter: 'localeid eq 1031', top: 1 });
+    const knowledgearticleid = crypto.randomUUID();
+    await create('knowledgearticles', {
+      knowledgearticleid, title: a.title.trim(), content: articleHtml(a.problem, a.solution), keywords: a.keywords.trim(), description: a.solution.trim().slice(0, 150), isinternal: a.internal,
+      'languagelocaleid@odata.bind': bind('languagelocale', lang && String(lang.languagelocaleid)),
+    });
+    try {
+      if (a.review) await update('knowledgearticles', knowledgearticleid, { statuscode: ARTICLE_NEEDS_REVIEW });
+      await this.linkArticle(ticketId, knowledgearticleid, 3);
+    } catch (e) {
+      // Ohne Verknüpfung keinen verwaisten Entwurf zurücklassen, sonst entstünde beim nächsten Versuch ein zweiter
+      await remove('knowledgearticles', knowledgearticleid).catch(() => undefined);
+      throw e;
+    }
+  }
 
   // ---------- Stempelzeiten ----------
   private toTime = (r: Row): TimeEntry => ({

@@ -114,6 +114,12 @@ export interface TimelineItem {
   state: 'offen' | 'erledigt' | 'abgebrochen';
   fileName?: string;
 }
+/** Wissensartikel (knowledgearticle), immer in der neuesten Fassung */
+export interface Article { id: string; title: string; summary?: string; published: boolean; stateName: string; internal: boolean; modifiedOn: string }
+export interface ArticleDetail extends Article { html: string; number?: string; version?: string }
+/** Verknüpfung mit dem Ticket; Verwendung siehe USAGE */
+export interface LinkedArticle { id: string; usage: number; article: Article }
+export interface NewArticle { title: string; problem: string; solution: string; keywords: string; internal: boolean; /** gleich zur Prüfung geben */ review: boolean }
 /** Gestempelte Zeit; ohne `end` läuft sie noch */
 export interface TimeEntry { id: string; ticket?: Ref; start: string; end?: string; minutes: number; note?: string; by?: string }
 export interface NewActivity { kind: ActivityKind; title: string; text?: string; due?: string }

@@ -8,10 +8,12 @@ import { CASE_TYPE, ORIGIN, WO } from './config';
 import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
 import type { ActivityKind, Asset, Ticket, TicketPatch, TimelineItem } from './types';
 import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
+import { AgentPanel } from './agent/AgentPanel';
 import { AssignDialog, ResolveDialog } from './components/TicketDialogs';
 import { AssetCard } from './components/AssetCard';
 import { AssetTile } from './components/AssetTile';
 import { EmailBody } from './components/EmailBody';
+import { KnowledgePane } from './components/Knowledge';
 import { LinkOrderDialog } from './components/LinkOrderDialog';
 import { Phases } from './components/Phases';
 import { changed, invalid, type FieldName } from './components/ticket-patch';
@@ -20,7 +22,7 @@ import { ClockButton, TimeList } from './components/TimeClock';
 import { TicketFields } from './components/TicketFields';
 import { WorkOrderDialog } from './components/WorkOrderDialog';
 
-type Tab = 'work' | 'log' | 'orders' | 'times' | 'facts';
+type Tab = 'work' | 'log' | 'orders' | 'times' | 'know' | 'facts';
 
 export function TicketView({ id }: { id: string }) {
   const { data, go } = useApp();
@@ -31,6 +33,7 @@ export function TicketView({ id }: { id: string }) {
   const [kind, setKind] = useState('');
   const lines = useLoad(() => data.timeline(id), id, true);
   const times = useLoad(() => data.timeEntries(id), id, true);
+  const know = useLoad(() => data.ticketArticles(id), id, true);
   const wos = useLoad(() => data.workOrders(id), id, true);
 
   const t = r.data;
@@ -39,7 +42,7 @@ export function TicketView({ id }: { id: string }) {
   const setAsset = async (a: Asset | null) => { if (await run(() => data.updateTicket(id, { asset: a && { id: a.id, name: a.name } }), a ? 'Anlage angeheftet' : 'Anlage entfernt')) r.reload(); };
   const openTasks = lines.data?.filter((x) => x.state === 'offen').length ?? 0;
   const shown = lines.data?.filter((x) => !kind || x.type === kind);
-  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['times', 'Zeiten', times.data?.length], ['facts', 'Anlage und Daten']];
+  const tabs: [Tab, string, number?][] = [['work', 'Bearbeitung'], ['log', 'Verlauf', lines.data?.length], ['orders', 'Arbeitsaufträge', wos.data?.length], ['times', 'Zeiten', times.data?.length], ['know', 'Wissen', know.data?.length], ['facts', 'Anlage und Daten']];
   // Verdeckte Reiter bleiben eingehängt, damit Eingaben beim Wechsel nicht verloren gehen
   const panel = (id: Tab, name: string) => ({ role: 'tabpanel', 'aria-label': name, hidden: tab !== id, className: `case-pane pane-${id}` });
   return (
@@ -98,6 +101,7 @@ export function TicketView({ id }: { id: string }) {
             </li>))}</ul>
         </div>
         <div {...panel('times', 'Zeiten')}><TimeList entries={times.data} error={times.error} reload={times.reload} /></div>
+        <div {...panel('know', 'Wissen')}><KnowledgePane t={t} linked={know.data} error={know.error} reload={know.reload} /></div>
         <div {...panel('facts', 'Anlage und Daten')}>
           <AssetCard ticket={t} busy={busy} onChange={active ? setAsset : undefined} />
           <Facts t={t} onEdit={active ? () => setDialog('edit') : undefined} />
@@ -105,10 +109,11 @@ export function TicketView({ id }: { id: string }) {
       </>}
 
       {t && dialog === 'text' && <DescriptionDialog t={t} onClose={close} onSaved={() => { close(); r.reload(); }} />}
+      {t && <AgentPanel ticketId={id} label={t.number} active={active} />}
       {t && dialog === 'basics' && <Details t={t} title="Grunddaten" only={BASICS} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'edit' && <Details t={t} title="Ticket bearbeiten" only={ALL} onClose={close} onSaved={() => { close(); r.reload(); }} />}
       {t && dialog === 'assign' && <AssignDialog ticket={t} onClose={close} onDone={() => { close(); r.reload(); }} />}
-      {t && dialog === 'resolve' && <ResolveDialog ticket={t} openTasks={openTasks} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
+      {t && dialog === 'resolve' && <ResolveDialog linked={know.data ?? []} ticket={t} openTasks={openTasks} onClose={close} onDone={() => { close(); r.reload(); lines.reload(); }} />}
       {t && dialog === 'link' && <LinkOrderDialog ticket={t} onClose={close} onDone={() => { close(); wos.reload(); }} />}
       {t && dialog === 'workorder' && <WorkOrderDialog ticket={t} existing={wos.data ?? []} onClose={close} onCreated={() => { close(); setTab('orders'); wos.reload(); }} />}
     </article>

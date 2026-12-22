@@ -94,3 +94,5 @@ export const PHASES: Record<string, PhaseConfig> = {
 export const CHECK = { open: 600000000, no: 600000003, allDone: 600000000, requiredDone: 600000001, notDone: 600000002, itemDone: 600000000, itemOpen: 600000001 } as const;
 /** Typ „Arbeit“ am Zeiteintrag (msdyn_timeentry) */
 export const TIME_TYPE_WORK = 192350000;
+/** Verwendung eines Wissensartikels am Ticket (knowledgearticleincident) */
+export const USAGE: Record<number, string> = { 1: 'Referenz', 2: 'Lösung', 3: 'Quelle' };

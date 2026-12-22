@@ -1,5 +1,5 @@
 import type {
-  Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions,
 } from '../types';
 
@@ -34,6 +34,18 @@ export interface DataProvider {
   saveCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
   addCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
   removeCheckItem(listId: string, item: CheckItem, all: CheckItem[]): Promise<void>;
+
+  /** Veröffentlichte Wissensartikel zu einem Suchbegriff */
+  searchArticles(q: string): Promise<Article[]>;
+  /** Veröffentlichte Artikel, die zu den Wörtern eines Textes passen, beste zuerst */
+  suggestArticles(text: string): Promise<Article[]>;
+  article(id: string): Promise<ArticleDetail>;
+  ticketArticles(ticketId: string): Promise<LinkedArticle[]>;
+  linkArticle(ticketId: string, articleId: string, usage: number): Promise<void>;
+  setArticleUsage(linkId: string, usage: number): Promise<void>;
+  unlinkArticle(linkId: string): Promise<void>;
+  /** Legt einen Entwurf an und verknüpft ihn als Quelle mit dem Ticket */
+  createArticle(ticketId: string, a: NewArticle): Promise<void>;
 
   /** Meine laufende Stempelzeit, egal auf welchem Ticket */
   running(): Promise<TimeEntry | null>;

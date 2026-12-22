@@ -188,6 +188,21 @@
           "entitySetName": "msdyn_timeentries",
           "logicalName": "msdyn_timeentry",
           "isHidden": false
+        },
+        "wissensartikel": {
+          "entitySetName": "knowledgearticles",
+          "logicalName": "knowledgearticle",
+          "isHidden": false
+        },
+        "wissensartikelvorf_lle": {
+          "entitySetName": "knowledgearticleincidents",
+          "logicalName": "knowledgearticleincident",
+          "isHidden": false
+        },
+        "sprachen": {
+          "entitySetName": "languagelocale",
+          "logicalName": "languagelocale",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""
