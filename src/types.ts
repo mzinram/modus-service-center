@@ -122,6 +122,7 @@ export interface WorkOrder {
   type?: string;
   account?: Ref;
   asset?: Ref;
+  ticket?: Ref;
   createdOn: string;
   windowStart?: string;
   windowEnd?: string;

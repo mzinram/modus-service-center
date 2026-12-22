@@ -62,12 +62,12 @@ const toTicket = (r: Row): Ticket => ({
 
 const WO_COLS = [
   'msdyn_workorderid', 'msdyn_name', 'msdyn_workordersummary', 'msdyn_systemstatus', '_msdyn_workordertype_value', '_msdyn_serviceaccount_value',
-  '_msdyn_customerasset_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
+  '_msdyn_customerasset_value', '_msdyn_servicerequest_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
 ];
 const toWorkOrder = (r: Row): WorkOrder => ({
   id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), systemStatus: n(r.msdyn_systemstatus) ?? 0,
   statusName: label(r, 'msdyn_systemstatus') ?? '–', type: lookup(r, 'msdyn_workordertype')?.name, account: lookup(r, 'msdyn_serviceaccount'),
-  asset: lookup(r, 'msdyn_customerasset'), createdOn: String(r.createdon), windowStart: s(r.msdyn_timefrompromised), windowEnd: s(r.msdyn_timetopromised),
+  asset: lookup(r, 'msdyn_customerasset'), ticket: lookup(r, 'msdyn_servicerequest'), createdOn: String(r.createdon), windowStart: s(r.msdyn_timefrompromised), windowEnd: s(r.msdyn_timetopromised),
 });
 
 const ASSET_COLS = [
@@ -355,6 +355,10 @@ export class DataverseProvider implements DataProvider {
   }
   async workOrders(ticketId: string) {
     return (await list('msdyn_workorders', { select: WO_COLS, filter: `_msdyn_servicerequest_value eq ${ticketId}`, orderBy: ['createdon desc'], top: 50 })).map(toWorkOrder);
+  }
+  async openWorkOrders() {
+    const f = ['statecode eq 0', ...[WO.completed, WO.posted, WO.canceled].map((x) => `msdyn_systemstatus ne ${x}`)];
+    return (await list('msdyn_workorders', { select: WO_COLS, filter: f.join(' and '), orderBy: ['createdon desc'], top: 200 })).map(toWorkOrder);
   }
   async createWorkOrder(w: NewWorkOrder) {
     const a = await get('accounts', w.account.id, {

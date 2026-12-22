@@ -46,6 +46,8 @@ export interface DataProvider {
 
   workOrderOptions(): Promise<WorkOrderOptions>;
   workOrders(ticketId: string): Promise<WorkOrder[]>;
+  /** alle noch nicht erledigten Arbeitsaufträge, auch ohne Ticket */
+  openWorkOrders(): Promise<WorkOrder[]>;
   createWorkOrder(w: NewWorkOrder): Promise<WorkOrder>;
 
   resources(): Promise<Resource[]>;

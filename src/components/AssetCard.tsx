@@ -55,7 +55,7 @@ function AssetDialog({ id, onClose }: { id: string; onClose: () => void }) {
       {h.loading && <Loading rows={4} />}
       {h.data && <>
         <h3>Tickets ({h.data.tickets.length})</h3>
-        {h.data.tickets.length ? <ul className="rows">{h.data.tickets.map((t) => <li key={t.id}><button className="link" onClick={() => { onClose(); go({ page: 'ticket', id: t.id }); }}>{t.number} · {t.title}</button><span className="muted">{t.status}, {fmtDate(t.date)}</span></li>)}</ul> : <p className="muted">Keine Tickets</p>}
+        {h.data.tickets.length ? <ul className="rows">{h.data.tickets.map((t) => <li key={t.id}><button className="link" onClick={() => { onClose(); go({ to: 'ticket', id: t.id }); }}>{t.number} · {t.title}</button><span className="muted">{t.status}, {fmtDate(t.date)}</span></li>)}</ul> : <p className="muted">Keine Tickets</p>}
         <h3>Arbeitsaufträge ({h.data.workOrders.length})</h3>
         {h.data.workOrders.length ? <ul className="rows">{h.data.workOrders.map((w) => <li key={w.id}><span>{w.number} · {w.summary ?? w.type}</span><span className="muted">{w.statusName}, {fmtDate(w.createdOn)}</span></li>)}</ul> : <p className="muted">Keine Arbeitsaufträge</p>}
       </>}

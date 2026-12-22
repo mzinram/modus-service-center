@@ -13,7 +13,7 @@ export const STATUS: Record<number, string> = {
 export const RESOLVE_STATUS: Record<number, string> = { 5: 'Problem behoben', 1000: 'Bereitgestellte Informationen' };
 
 /** Systemstatus des Arbeitsauftrags; MODUS Presales hat zusätzlich eigene Werte, z. B. „Warten“ (279870001) */
-export const WO = { unscheduled: 690970000, completed: 690970003, posted: 690970004, canceled: 690970005 } as const;
+export const WO = { unscheduled: 690970000, scheduled: 690970001, completed: 690970003, posted: 690970004, canceled: 690970005 } as const;
 export const PHASE = { scheduled: 690970000, traveling: 690970001, onBreak: 690970002, inProgress: 690970003, completed: 690970004, canceled: 690970005 } as const;
 export const PHASE_LABEL: Record<number, string> = {
   690970000: 'Geplant', 690970001: 'Anfahrt', 690970002: 'Pause', 690970003: 'In Arbeit', 690970004: 'Abgeschlossen', 690970005: 'Storniert',

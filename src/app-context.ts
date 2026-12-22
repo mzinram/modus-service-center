@@ -3,36 +3,41 @@ import type { DataProvider } from './data/provider';
 import type { Me } from './types';
 
 export type Route =
-  | { page: 'inbox' }
-  | { page: 'tickets' }
-  | { page: 'ticket'; id: string }
-  | { page: 'board'; workOrderId?: string };
+  | { to: 'start' | 'inbox' | 'tickets' | 'orders' }
+  | { to: 'board'; workOrderId?: string }
+  | { to: 'ticket'; id: string };
+export type SectionId = Exclude<Route['to'], 'ticket'>;
 
 export interface AppContextValue {
   data: DataProvider;
   me: Me;
   go: (r: Route) => void;
   notify: (text: string, tone?: 'ok' | 'error') => void;
+  /** zählt nach jeder gespeicherten Änderung hoch, damit alle Bereiche der Seite neu laden */
+  version: number;
+  refresh: () => void;
 }
 export const AppContext = createContext<AppContextValue | null>(null);
 export const useApp = () => useContext(AppContext)!;
 
 export const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Unbekannter Fehler');
 
-/** Lädt Daten, verwirft überholte Antworten und behält beim Neuladen den alten Stand. */
-export function useLoad<T>(load: () => Promise<T>, key: string) {
+/** Lädt Daten, verwirft überholte Antworten und behält beim Neuladen den alten Stand. Mit `live` auch nach jeder Änderung in der App. */
+export function useLoad<T>(load: () => Promise<T>, key: string, live = false) {
+  const version = useContext(AppContext)?.version;
+  const stamp = live ? version : 0;
   const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key: '' });
   const [tick, setTick] = useState(0);
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; });
   useEffect(() => {
-    let live = true;
+    let current = true;
     loadRef.current().then(
-      (data) => live && setState({ key, data }),
-      (e) => live && setState({ key, error: errorText(e) }),
+      (data) => current && setState({ key, data }),
+      (e) => current && setState({ key, error: errorText(e) }),
     );
-    return () => { live = false; };
-  }, [key, tick]);
+    return () => { current = false; };
+  }, [key, tick, stamp]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const current = state.key === key;
   return { data: current ? state.data : undefined, error: current ? state.error : undefined, loading: !current, reload };
@@ -40,7 +45,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string) {
 
 /** Führt eine Schreibaktion aus, sperrt doppelte Klicks und meldet Erfolg oder Fehler. */
 export function useAction() {
-  const { notify } = useApp();
+  const { notify, refresh } = useApp();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
@@ -49,6 +54,7 @@ export function useAction() {
     setBusy(true);
     try {
       await fn();
+      refresh();
       if (ok) notify(ok);
       return true;
     } catch (e) {
@@ -58,7 +64,7 @@ export function useAction() {
       lock.current = false;
       setBusy(false);
     }
-  }, [notify]);
+  }, [notify, refresh]);
   return { busy, run };
 }
 

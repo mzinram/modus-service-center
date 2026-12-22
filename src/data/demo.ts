@@ -13,7 +13,7 @@ let seq = 100;
 const uid = () => `demo-${++seq}`;
 const copy = <T,>(v: T): T => structuredClone(v);
 
-const ME = ref('u1', 'Sie (Beispiel)', 'systemuser');
+const ME = ref('u1', 'Alex Beispiel', 'systemuser');
 const USERS = [ME, ref('u2', 'Anna Beispiel', 'systemuser'), ref('u3', 'Jonas Muster', 'systemuser'), ref('t1', 'Service Innendienst', 'team')];
 const ACCOUNTS = [ref('a1', 'Nordwerk Kältetechnik GmbH', 'account'), ref('a2', 'Hotel Seeblick', 'account'), ref('a3', 'Bäckerei Kornfeld KG', 'account')];
 const CONTACTS = [ref('c1', 'Petra Sommer', 'contact'), ref('c2', 'Ralf Winter', 'contact'), ref('c3', 'Mia Herbst', 'contact')];
@@ -55,8 +55,12 @@ export class DemoProvider implements DataProvider {
       { id: 'l3', type: 'task', typeLabel: 'Aufgabe', title: 'Ersatzlüfter prüfen', date: ago(3), due: at(0, 15), by: ME.name, state: 'offen' },
     ],
   };
-  private wos: (WorkOrder & { ticketId?: string })[] = [
-    { id: 'w1', number: '00871', summary: 'Klimagerät prüfen, Ablauf reinigen', systemStatus: 690970001, statusName: 'Geplant', type: 'Reparatur', account: ACCOUNTS[1], asset: ref('as3', 'Klimagerät Zimmer 214'), createdOn: ago(60), ticketId: 'k4' },
+  private wos: WorkOrder[] = [
+    { id: 'w1', number: '00871', summary: 'Klimagerät prüfen, Ablauf reinigen', systemStatus: 690970001, statusName: 'Geplant', type: 'Reparatur', account: ACCOUNTS[1], asset: ref('as3', 'Klimagerät Zimmer 214'), createdOn: ago(60), ticket: ref('k4', 'Klimagerät Zimmer 214 tropft') },
+    { id: 'w2', number: '00872', summary: 'Etagenofen Süd: Heizkreis messen', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Reparatur', account: ACCOUNTS[2], asset: ref('as4', 'Etagenofen Süd'), createdOn: ago(20) },
+    { id: 'w3', number: '00873', summary: 'Pumpe Spülmaschine tauschen', systemStatus: 690970000, statusName: 'Nicht geplant', type: 'Reparatur', account: ACCOUNTS[1], createdOn: ago(3) },
+    { id: 'w8', number: '00866', summary: 'Jährliche Wartung Backstube', systemStatus: 690970001, statusName: 'Geplant', type: 'Wartung', account: ACCOUNTS[2], createdOn: ago(90) },
+    { id: 'w9', number: '00868', summary: 'Verdichter prüfen', systemStatus: 690970002, statusName: 'In Bearbeitung', type: 'Reparatur', account: ACCOUNTS[0], createdOn: ago(80) },
   ];
   private reqs: Requirement[] = [
     { id: 'r1', name: '00872', duration: 120, workOrder: ref('w2', '00872'), account: 'Bäckerei Kornfeld KG', city: 'Gütersloh', priority: 'Normal', createdOn: ago(20) },
@@ -158,10 +162,11 @@ export class DemoProvider implements DataProvider {
       priceLists: [ref('pl1', 'Standardpreisliste')],
     };
   }
-  async workOrders(id: string) { return copy(this.wos.filter((w) => w.ticketId === id)); }
+  async workOrders(id: string) { return copy(this.wos.filter((w) => w.ticket?.id === id)); }
+  async openWorkOrders() { return copy(this.wos); }
   async createWorkOrder(n: NewWorkOrder) {
     const number = `00${874 + this.wos.length}`;
-    const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticketId: n.ticketId };
+    const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticket: ref(n.ticketId, this.t(n.ticketId).title) };
     this.wos.unshift(w);
     this.reqs.unshift({ id: uid(), name: number, duration: n.duration, workOrder: ref(w.id, number), account: n.account.name, priority: n.priority?.name, ticketId: n.ticketId, createdOn: w.createdOn, from: n.windowStart, to: n.windowEnd });
     return copy(w);

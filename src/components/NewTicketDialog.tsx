@@ -5,7 +5,7 @@ import { ORIGIN, PRIORITY } from '../config';
 import type { InboxItem, Ref } from '../types';
 import { Dialog, Field, Lookup } from '../ui';
 
-export function NewTicketDialog({ source, onClose }: { source?: InboxItem; onClose: () => void }) {
+export function NewTicketDialog({ source, onClose, onCreated = onClose }: { source?: InboxItem; onClose: () => void; onCreated?: () => void }) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
   const [title, setTitle] = useState(source?.title ?? '');
@@ -17,7 +17,7 @@ export function NewTicketDialog({ source, onClose }: { source?: InboxItem; onClo
   const [priority, setPriority] = useState(2);
   const [origin, setOrigin] = useState(source?.kind === 'email' ? 2 : source?.kind === 'conversation' ? 3 : 1);
 
-  const save = () => run(async () => {
+  const save = async () => { if (await run(async () => {
     // Bei einem Kontakt wird die Firma Kunde und der Kontakt Ansprechpartner, damit Anlagen und Arbeitsaufträge passen
     const account = await data.accountOf(customer);
     const contact = customer!.type === 'contact' ? customer : undefined;
@@ -25,8 +25,8 @@ export function NewTicketDialog({ source, onClose }: { source?: InboxItem; onClo
       title: title.trim(), description: description.trim() || undefined, customer: account ?? customer!, contact, priority, origin,
       source: source && { kind: source.kind, id: source.id },
     });
-    go({ page: 'ticket', id });
-  }, 'Ticket erstellt');
+    go({ to: 'ticket', id });
+  }, 'Ticket erstellt')) onCreated(); };
 
   return (
     <Dialog title="Neues Ticket" onClose={onClose} footer={<>

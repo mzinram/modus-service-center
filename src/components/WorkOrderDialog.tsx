@@ -41,7 +41,7 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
       incidentType: options.incidentTypes.find((x) => x.id === incidentId), priority: options.priorities.find((x) => x.id === prioId), asset: ticket.asset,
       summary: summary.trim(), instructions: instructions.trim() || undefined, duration, windowStart: fromLocalInput(from), windowEnd: fromLocalInput(to),
     });
-    if (plan) go({ page: 'board', workOrderId: w.id }); else onCreated();
+    if (plan) go({ to: 'board', workOrderId: w.id }); else onCreated();
   }, 'Arbeitsauftrag erstellt');
 
   const ok = account && type && priceList && summary.trim() && duration > 0 && !range && !busy;

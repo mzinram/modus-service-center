@@ -17,6 +17,10 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
   <div className="state"><strong>{title}</strong>{children && <p>{children}</p>}</div>
 );
 
+export const MoreButton = ({ total, shown, onMore }: { total: number; shown: number; onMore: () => void }) => (
+  total > shown ? <button className="btn more" onClick={onMore}>Weitere anzeigen ({total - shown})</button> : null
+);
+
 export const Avatar = ({ name, team }: { name?: string; team?: boolean }) => <span className={`avatar${team ? ' team' : ''}`} aria-hidden>{initials(name) || '?'}</span>;
 
 export const Priority = ({ value }: { value: number }) => <span className={`prio prio-${value}`}><i />{PRIORITY[value] ?? '–'}</span>;
@@ -29,7 +33,7 @@ export function DueTag({ t }: { t: Ticket }) {
   const [now] = useState(() => Date.now());
   if (t.state !== 0 || !t.resolveBy) return <span className="muted">–</span>;
   const left = Date.parse(t.resolveBy) - now;
-  return <span className={left < 0 ? 'due late' : left < 24 * 3600_000 ? 'due soon' : 'due'}>{left < 0 ? 'überfällig, ' : ''}{fmtRelative(t.resolveBy)}</span>;
+  return <span className={left < 0 ? 'due late' : left < 24 * 3600_000 ? 'due soon' : 'due'}>{left < 0 ? 'überfällig, ' : 'fällig '}{fmtRelative(t.resolveBy)}</span>;
 }
 
 export function Field({ label, children, hint }: { label: string; children: (id: string) => ReactNode; hint?: string }) {
@@ -37,11 +41,11 @@ export function Field({ label, children, hint }: { label: string; children: (id:
   return <div className="field"><label htmlFor={id}>{label}</label>{children(id)}{hint && <small>{hint}</small>}</div>;
 }
 
-export function Dialog({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, footer, wide, sheet }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; /** als Blatt am rechten Rand */ sheet?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
   return (
-    <dialog ref={ref} className={wide ? 'dialog wide' : 'dialog'} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${sheet ? ' sheet' : ''}`} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <header><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Schließen"><DismissRegular /></button></header>
       <div className="dialog-body">{children}</div>
       {footer && <footer>{footer}</footer>}

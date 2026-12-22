@@ -22,8 +22,8 @@ const endFor = (start: Date, minutes: number) => new Date(Math.min(start.getTime
 type Item = { req: Requirement; booking?: undefined } | { booking: Booking; req?: undefined };
 type Drag = Item & { mode: 'move' | 'resize'; x: number; y: number; /** Minuten zwischen Buchungsbeginn und Griffpunkt */ grab: number; active?: boolean; target?: { resourceId: string; start: Date; end: Date } };
 
-export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
-  const { data, notify } = useApp();
+export function Board({ focusWorkOrder }: { focusWorkOrder?: string }) {
+  const { data, notify, refresh } = useApp();
   const { busy, run } = useAction();
   const [view, setView] = useState<'day' | 'week'>('day');
   const [date, setDate] = useState(() => startOfDay(new Date()));
@@ -38,13 +38,12 @@ export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
   const range = `${from.toISOString()}|${addDays(from, days.length).toISOString()}`;
 
   const res = useLoad(() => data.resources(), 'resources');
-  const books = useLoad(() => data.bookings(from.toISOString(), addDays(from, days.length).toISOString()), range);
-  const reqs = useLoad(() => data.requirements(), 'requirements');
+  const books = useLoad(() => data.bookings(from.toISOString(), addDays(from, days.length).toISOString()), range, true);
+  const reqs = useLoad(() => data.requirements(), 'requirements', true);
   const jump = useLoad(() => (focusWorkOrder ? data.bookingDate(focusWorkOrder) : Promise.resolve(undefined)), focusWorkOrder ?? '-');
-  const [jumped, setJumped] = useState(false);
-  if (jump.data && !jumped) { setJumped(true); setDate(startOfDay(new Date(jump.data))); }
+  const [jumped, setJumped] = useState<string>();
+  if (jump.data && focusWorkOrder && jumped !== focusWorkOrder) { setJumped(focusWorkOrder); setView('day'); setDate(startOfDay(new Date(jump.data))); }
 
-  const reload = () => { books.reload(); reqs.reload(); };
   const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())) ?? [];
   const shownReqs = reqs.data?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
     .sort((a, b) => Number(b.workOrder.id === focusWorkOrder) - Number(a.workOrder.id === focusWorkOrder));
@@ -53,7 +52,6 @@ export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
     const clash = books.data?.some((b) => b.resourceId === resourceId && b.id !== item.booking?.id && new Date(b.start) < end && new Date(b.end) > start);
     if (await run(() => (item.req ? data.book(item.req, resourceId, start, end) : data.moveBooking(item.booking, resourceId, start, end)))) {
       notify(`${item.req ? 'Eingeplant' : 'Verschoben'}: ${fmtDate(start)}, ${fmtTime(start)} bis ${fmtTime(end)} Uhr${clash ? '. Achtung, es gibt eine Überschneidung.' : ''}`);
-      reload();
       return true;
     }
     return false;
@@ -137,9 +135,9 @@ export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
     : `${fmtDate(days[0])} bis ${fmtDate(days[6])}`;
 
   return (
-    <div className={`page board${drag?.active ? ' is-dragging' : ''}`}>
-      <header className="page-head">
-        <h1>Plantafel</h1>
+    <section id="board" className={`band board${drag?.active ? ' is-dragging' : ''}`} aria-labelledby="board-h">
+      <header className="band-head">
+        <h2 id="board-h">Plantafel</h2>
         <div className="date-nav">
           <button className="icon-btn" onClick={() => setDate(addDays(date, -step))} aria-label="Zurück"><ChevronLeftRegular /></button>
           <button className="btn" onClick={() => setDate(startOfDay(new Date()))}>Heute</button>
@@ -148,12 +146,12 @@ export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
           <strong>{title}</strong>
         </div>
         <div className="tabs push" role="tablist"><button role="tab" aria-selected={view === 'day'} onClick={() => setView('day')}>Tag</button><button role="tab" aria-selected={view === 'week'} onClick={() => setView('week')}>Woche</button></div>
-        <button className="icon-btn" onClick={reload} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
+        <button className="icon-btn" onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
       </header>
 
       <div className="board-body">
         <section className="req-pane" aria-label="Offene Bedarfe">
-          <h2>Einzuplanen<span className="count">{reqs.data?.length ?? '–'}</span></h2>
+          <h3>Einzuplanen<span className="count">{reqs.data?.length ?? '–'}</span></h3>
           <div className="search"><SearchRegular /><input type="search" aria-label="Bedarfe durchsuchen" placeholder="Auftrag, Firma oder Ort" value={rq} onChange={(e) => setRq(e.target.value)} /></div>
           {reqs.error && <Failed text={reqs.error} retry={reqs.reload} />}
           {reqs.loading && <Loading rows={4} />}
@@ -189,8 +187,8 @@ export function BoardPage({ focusWorkOrder }: { focusWorkOrder?: string }) {
         <span>{drag.target ? `${fmtTime(drag.target.start)} bis ${fmtTime(drag.target.end)} Uhr` : 'Auf eine Ressource ziehen'}</span>
       </div>}
       {edit && <BookingDialog key={edit.req?.id ?? edit.booking!.id} req={edit.req} booking={edit.booking} date={date} resources={res.data ?? []} onClose={() => setEdit(undefined)}
-        onSave={async (resourceId, s, e) => { if (await save(edit, resourceId, s, e)) setEdit(undefined); }} onStatus={() => { setEdit(undefined); reload(); }} />}
-    </div>
+        onSave={async (resourceId, s, e) => { if (await save(edit, resourceId, s, e)) setEdit(undefined); }} onStatus={() => { setEdit(undefined); }} />}
+    </section>
   );
 }
 

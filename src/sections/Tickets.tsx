@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import { SearchRegular, WarningRegular } from '@fluentui/react-icons';
+import { useApp, useDebounced, useLoad } from '../app-context';
+import { PRIORITY } from '../config';
+import { fmtRelative } from '../format';
+import type { Ticket, TicketScope } from '../types';
+import { Avatar, DueTag, Empty, Failed, Loading, MoreButton, Priority, StatusTag } from '../ui';
+
+const SCOPES: { id: TicketScope; label: string }[] = [
+  { id: 'mine', label: 'Bei mir' }, { id: 'active', label: 'Alle offenen' }, { id: 'teams', label: 'Meine Teams' }, { id: 'closed', label: 'Abgeschlossen' },
+];
+type Sort = 'new' | 'prio' | 'due';
+
+export function Tickets() {
+  const { data } = useApp();
+  const [scope, setScope] = useState<TicketScope>('mine');
+  const [q, setQ] = useState('');
+  const [prio, setPrio] = useState(0);
+  const [sort, setSort] = useState<Sort>('new');
+  const [max, setMax] = useState(9);
+  const dq = useDebounced(q.trim());
+  const r = useLoad(() => data.tickets(scope, dq), `${scope}|${dq}`, true);
+  const rows = r.data?.filter((t) => !prio || t.priority === prio).sort((a, b) =>
+    (sort === 'prio' ? a.priority - b.priority : sort === 'due' ? (a.resolveBy ?? '9').localeCompare(b.resolveBy ?? '9') : 0) || b.createdOn.localeCompare(a.createdOn));
+
+  return (
+    <section id="tickets" className="band ticket-band" aria-labelledby="tickets-h">
+      <header className="band-head">
+        <h2 id="tickets-h">Tickets</h2>
+        <div className="tabs" role="tablist">{SCOPES.map((s) => <button key={s.id} role="tab" aria-selected={scope === s.id} onClick={() => { setScope(s.id); setMax(9); }}>{s.label}</button>)}</div>
+        <div className="search"><SearchRegular /><input type="search" aria-label="Tickets durchsuchen" placeholder="Nummer, Titel oder Kunde" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <select aria-label="Priorität filtern" value={prio} onChange={(e) => setPrio(+e.target.value)}><option value={0}>Alle Prioritäten</option>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select aria-label="Sortierung" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="new">Neueste zuerst</option><option value="prio">Nach Priorität</option><option value="due">Nach Fälligkeit</option></select>
+      </header>
+      {r.error && <Failed text={r.error} retry={r.reload} />}
+      {r.loading && <Loading rows={6} />}
+      {rows?.length === 0 && <Empty title="Keine Tickets gefunden">{dq || prio ? 'Ändere die Suche oder den Filter.' : 'In dieser Ansicht liegt gerade nichts an.'}</Empty>}
+      <ul className="ticket-cards">{rows?.slice(0, max).map((t) => <li key={t.id}><Card t={t} /></li>)}</ul>
+      <MoreButton total={rows?.length ?? 0} shown={max} onMore={() => setMax(max + 18)} />
+      {rows && rows.length >= 250 && <p className="muted">Geladen sind die neuesten 250 Tickets. Nutze die Suche für ältere.</p>}
+    </section>
+  );
+}
+
+function Card({ t }: { t: Ticket }) {
+  const { go } = useApp();
+  return (
+    <button className={`card ticket-card${t.escalated ? ' hot' : ''}`} onClick={() => go({ to: 'ticket', id: t.id })}>
+      <span className="line"><StatusTag t={t} />{t.escalated ? <span className="escalated"><WarningRegular />Eskaliert</span> : <Priority value={t.priority} />}</span>
+      <span className="card-title">{t.title}</span>
+      <span className="clip">{t.customer?.name ?? 'Ohne Kunde'}</span>
+      <span className="card-foot"><Avatar name={t.owner?.name} team={t.owner?.type === 'team'} /><small>{t.owner?.name ?? 'Ohne Besitzer'}<br />{t.number}, {fmtRelative(t.createdOn)}</small>{t.state === 0 && t.resolveBy && <DueTag t={t} />}</span>
+    </button>
+  );
+}

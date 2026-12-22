@@ -1,16 +1,17 @@
 # MODUS Service Center
 
-Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel in einer Oberfläche. Alle Daten liegen in Dataverse, die App bringt keine eigenen Tabellen mit.
+Kundenservice-App für Dynamics 365 als Power Apps Code App: Eingangskanäle, Tickets, Kundenanlagen, Arbeitsaufträge und eine eigene Plantafel auf einer einzigen durchgehenden Seite. Alle Daten liegen in Dataverse, die App bringt keine eigenen Tabellen mit.
 
 ## Funktionen
 
 | Bereich | Inhalt |
 | --- | --- |
+| Start | Einstieg mit Ticketsuche, den dringendsten eigenen Tickets und den Bereichen als Menü mit ihren Zahlen. |
 | Eingang | Empfangene E-Mails, neue Anfragen und Unterhaltungen in einer Liste. Aus jedem Eingang ein Ticket erstellen oder ihn mit einem vorhandenen verknüpfen. |
-| Tickets | Listen „Meine Tickets“, „Alle aktiven“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
-| Ticket | Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
+| Tickets | Karten für „Bei mir“, „Alle offenen“, „Meine Teams“ und „Abgeschlossen“ mit Suche. |
+| Ticket | Öffnet als Ebene über der Seite. Prozessphasen, Ticketfelder, Aktivitäten mit Notiz, Telefonat und Aufgabe, Zuweisen, Lösen, Abbrechen, Wiederöffnen. |
 | Kundenanlage | Anlage anheften, wechseln oder entfernen. Details und Historie ansehen. |
-| Arbeitsauftrag | Aus dem Ticket erstellen, Angaben werden übernommen. Auf Wunsch direkt einplanen. |
+| Aufträge | Alle offenen Arbeitsaufträge nach Stand, auch ohne Ticket. Neue entstehen aus dem Ticket und lassen sich direkt einplanen. |
 | Plantafel | Tages- und Wochenansicht. Offene Bedarfe per Drag-and-drop einplanen, Buchungen verschieben, in der Dauer ändern oder stornieren. |
 
 ## Entwicklung
@@ -40,7 +41,9 @@ npx pa app push
 
 | Pfad | Zweck |
 | --- | --- |
-| `src/pages` | Eingang, Ticketliste, Ticket, Plantafel |
+| `src/App.tsx` | Kopfleiste mit Menü und Reihenfolge der Bereiche |
+| `src/sections` | Start, Eingang, Tickets, Aufträge, Plantafel |
+| `src/TicketView.tsx` | Ticket als Ebene über der Seite |
 | `src/components` | Dialoge und Anlagenkarte |
 | `src/data/provider.ts` | Schnittstelle zwischen Oberfläche und Daten |
 | `src/data/dataverse.ts` | Alle Abfragen und Schreibzugriffe in Dataverse |
