@@ -1,4 +1,5 @@
 import type {
+  Deletion, DeleteTarget,
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, Project, ProjectInput, ProjectTask, TaskMove, SeriesSlot,
 } from '../types';
@@ -102,6 +103,11 @@ export interface DataProvider {
   moveTasks(moves: TaskMove[], onStep: (done: number) => void): Promise<void>;
   /** Bucht viele Termine zu einem Bedarf nacheinander und meldet nach jedem den Stand */
   bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void): Promise<void>;
+
+  /** Zeigt, was mit einem Projekt, Arbeitsauftrag oder einer Serviceaktivität verschwindet */
+  deletion(t: DeleteTarget): Promise<Deletion>;
+  /** Löscht endgültig, mit den Rechten des angemeldeten Benutzers */
+  remove(t: DeleteTarget, onStep: (done: number) => void): Promise<void>;
 
   resources(): Promise<Resource[]>;
   bookingStatuses(): Promise<BookingStatus[]>;

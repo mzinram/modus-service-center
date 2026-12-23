@@ -6,6 +6,7 @@ import { fmtDate, fmtDateTime, fmtDuration, fmtTime, fromLocalInput, toLocalInpu
 import type { Ref, ServiceActivity, ServiceType, Ticket } from '../types';
 import { Dialog, Empty, Failed, Field, Loading } from '../ui';
 import { AssetTile } from './AssetTile';
+import { DeleteButton } from './DeleteDialog';
 
 const isOpen = (a: ServiceActivity) => [0, 3].includes(SERVICE_STATUS[a.status]?.state ?? 0);
 const when = (a: ServiceActivity) => (a.start && a.end ? `${fmtDate(a.start)}, ${fmtTime(a.start)} bis ${fmtTime(a.end)} Uhr` : undefined);
@@ -28,7 +29,8 @@ export function ServiceList({ items, error, reload, onCreate }: { items?: Servic
         {(isOpen(a) || a.start) && <button className="btn small" onClick={() => show(a)}><CalendarLtrRegular />{a.start ? 'In der Plantafel' : 'Einplanen'}</button>}
       </li>))}</ul>
     {open && <Dialog title={open.title} onClose={() => setOpen(undefined)} footer={<>
-      {isOpen(open) && !open.start && <button className="btn push-left" disabled={busy} onClick={async () => { if (await run(() => data.cancelServiceActivity(open.id), 'Serviceaktivität abgesagt')) { setOpen(undefined); reload(); } }}>Serviceaktivität absagen</button>}
+      <DeleteButton target={{ kind: 'service', id: open.id, name: open.title }} disabled={busy} onDeleted={() => { setOpen(undefined); reload(); }} />
+      {isOpen(open) && !open.start && <button className="btn" disabled={busy} onClick={async () => { if (await run(() => data.cancelServiceActivity(open.id), 'Serviceaktivität abgesagt')) { setOpen(undefined); reload(); } }}>Serviceaktivität absagen</button>}
       <button className="btn" onClick={() => setOpen(undefined)}>Schließen</button>
       {(isOpen(open) || open.start) && <button className="btn primary" onClick={() => { setOpen(undefined); show(open); }}><CalendarLtrRegular />{open.start ? 'In der Plantafel' : 'Einplanen'}</button>}
     </>}>

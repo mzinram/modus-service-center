@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarLtrRegular, WarningRegular } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from '../app-context';
 import { AssetTile } from '../components/AssetTile';
+import { DeleteButton } from '../components/DeleteDialog';
 import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtTime } from '../format';
 import type { Absence, Asset, Booking, Project, ProjectTask, Ref, Resource, ServiceType, SeriesSlot, WorkOrderOptions } from '../types';
@@ -23,6 +24,7 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   const save = async () => { if (await run(() => data.saveProject({ name: name.trim(), account, lead, start, end }, project?.id), project ? 'Projekt gespeichert' : `Projekt „${name.trim()}“ angelegt`)) onClose(); };
   return (
     <Dialog title={project ? project.name : 'Neues Projekt'} onClose={onClose} footer={<>
+      {project && <DeleteButton target={{ kind: 'project', id: project.id, name: project.name }} disabled={busy} onDeleted={onClose} />}
       <button className="btn" onClick={onClose}>Abbrechen</button>
       <button className="btn primary" disabled={busy || !name.trim() || !account || !start || !end || wrong} onClick={save}>{project ? 'Speichern' : 'Anlegen'}</button>
     </>}>
@@ -127,7 +129,10 @@ export function TaskDialog({ project, task, tasks, onShift, resources, plan: pla
   const work = workOf(task.bookings), item = task.requirement, linked = (task.after?.length ?? 0) + tasks.filter((t) => t.after?.some((l) => l.taskId === task.id)).length;
   // Während Termine entstehen, bleibt der Dialog offen, damit der Stand sichtbar ist
   return (
-    <Dialog title={task.title} onClose={() => { if (!step) onClose(); }} wide>
+    <Dialog title={task.title} onClose={() => { if (!step) onClose(); }} wide footer={<>
+      <DeleteButton target={{ kind: task.number ? 'order' : 'service', id: task.id, name: task.title }} disabled={!!step} onDeleted={onClose} />
+      <button className="btn" disabled={!!step} onClick={onClose}>Schließen</button>
+    </>}>
       <p className="big pj-title"><i style={{ background: project.color }} />{project.name}</p>
       <p className="muted"><KindIcon item={item} />{[task.number ? `Arbeitsauftrag ${task.number}` : 'Serviceaktivität', task.statusName, item.account].filter(Boolean).join(' · ')}</p>
       <div className="pj-sum"><strong>{hoursText(work)} von {hoursText(task.effort)} eingeplant</strong><b className="load"><b style={{ width: `${task.effort ? Math.min(1, work / task.effort) * 100 : 0}%`, background: project.color }} /></b></div>

@@ -5,11 +5,11 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Project, ProjectInput, ProjectTask, TaskLink, TaskMove, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Deletion, DeleteTarget, Project, ProjectInput, ProjectTask, TaskLink, TaskMove, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
-import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, PROJECT_COLORS, RESOURCE_COLORS, teamPrefix } from './shared';
+import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, projectColor, RESOURCE_COLORS, teamPrefix } from './shared';
 import { toText } from './text';
 
 type Row = Record<string, unknown>;
@@ -710,11 +710,10 @@ export class DataverseProvider implements DataProvider {
 
   // ---------- Projekte ----------
   async projects(): Promise<Project[]> {
-    // Auch inaktive laden, damit sich die Farbe eines Projekts nie ändert
     const rows = await list('m365_salesprojekts', { select: ['m365_salesprojektid', 'm365_projektid', 'm365_thema', '_m365_kunde_value', '_m365_projektleiter_value', 'm365_startdatum', 'm365_enddatum', 'statecode'], orderBy: ['createdon asc'], top: 1000 });
     return rows.map((r, i) => ({
       id: String(r.m365_salesprojektid), number: s(r.m365_projektid) ?? '–', name: s(r.m365_thema) ?? s(r.m365_projektid) ?? '(ohne Namen)', account: lookup(r, 'm365_kunde'), lead: lookup(r, 'm365_projektleiter'),
-      start: dayOf(r.m365_startdatum), end: dayOf(r.m365_enddatum), color: PROJECT_COLORS[i % PROJECT_COLORS.length], open: r.statecode === 0,
+      start: dayOf(r.m365_startdatum), end: dayOf(r.m365_enddatum), color: projectColor(s(r.m365_projektid), i), open: r.statecode === 0,
     })).filter((p) => p.open);
   }
   async saveProject(p: ProjectInput, id?: string) {
@@ -799,6 +798,74 @@ export class DataverseProvider implements DataProvider {
       for (const m of moves) if (m.task.requirement.service && m.moves.length) await this.syncService(m.task.requirement.service.id, SERVICE.reserved).catch(() => { left++; });
       throw new Error(`${left ? 'Nicht alle Termine ließen sich zurücksetzen, bitte prüfe die Plantafel.' : 'Es wurde nichts verschoben.'} ${e instanceof Error ? e.message : ''}`, { cause: e });
     }
+  }
+
+  // ---------- Löschen ----------
+  /** Alles, was am Ziel hängt. Dynamics verweigert das Löschen eines Auftrags erst nach seinen Terminen, deshalb wird vorher geprüft, was bleiben muss. */
+  private async doomed(t: DeleteTarget) {
+    const [orders, services] = await Promise.all([
+      t.kind === 'service' ? [] : list('msdyn_workorders', { select: ['msdyn_workorderid', 'msdyn_name', 'msdyn_systemstatus'], filter: `${t.kind === 'project' ? '_modus_projektid_value' : 'msdyn_workorderid'} eq ${t.id}`, top: 1000 }),
+      t.kind === 'order' ? [] : list('serviceappointments', { select: ['activityid', 'subject'], filter: `${t.kind === 'project' ? '_regardingobjectid_value' : 'activityid'} eq ${t.id}`, top: 1000 }),
+    ]);
+    const orderIds = orders.map((r) => String(r.msdyn_workorderid)), serviceIds = services.map((r) => String(r.activityid));
+    // Auch stornierte Termine, denn sie sperren den Auftrag ebenso
+    const books = (col: string, ids: string[]) => anyOf(col, ids, (f) => list('bookableresourcebookings', { select: ['bookableresourcebookingid', '_header_value', col], expand: ['BookingStatus($select=status,msdyn_fieldservicestatus,msdyn_serviceappointmentstatus)'], filter: f, orderBy: ['starttime asc'], top: 5000 }), 10);
+    const needs = (col: string, ids: string[]) => anyOf(col, ids, (f) => list('msdyn_resourcerequirements', { select: ['msdyn_resourcerequirementid', col], filter: f, top: 5000 }));
+    const wo = '_msdyn_workorder_value', sa = '_msdyn_serviceappointment_value';
+    const [actuals, orderBooks, serviceBooks, orderReqs, serviceReqs] = await Promise.all([
+      anyOf(wo, orderIds, (f) => list('msdyn_actuals', { select: ['msdyn_actualid', wo], filter: f, top: 5000 })).catch(() => undefined),
+      books(wo, orderIds), books(sa, serviceIds), needs(wo, orderIds), needs(sa, serviceIds),
+    ]);
+    const booksOf = groupBy([...orderBooks, ...serviceBooks], (b) => String(b[wo] ?? b[sa])), reqsOf = groupBy([...orderReqs, ...serviceReqs], (r) => String(r[wo] ?? r[sa]));
+    const billed = new Set(actuals?.map((a) => String(a[wo])));
+    const finished = (b: Row) => phaseOfStatus((b.BookingStatus as Row | null) ?? {}) === PHASE.completed;
+    const begun = (b: Row) => { const status = (b.BookingStatus as Row | null) ?? {}; return status.status !== 3 && ![PHASE.scheduled, PHASE.canceled].some((x) => x === phaseOfStatus(status)); };
+    const kept: Deletion['kept'] = [];
+    const parts = [
+      ...orders.flatMap((r) => {
+        const id = String(r.msdyn_workorderid), own = booksOf.get(id) ?? [];
+        const reason = r.msdyn_systemstatus === WO.posted ? 'Er ist in Dynamics schon gebucht.' : billed.has(id) ? 'Dazu sind schon Istwerte zur Abrechnung erfasst.'
+          : own.some(finished) ? 'Ein Termin ist schon abgeschlossen, und abgeschlossene Termine lässt Dynamics nicht löschen.'
+          : !actuals && own.some(begun) ? 'Die Arbeit hat schon begonnen, und dir fehlt das Leserecht auf die Istwerte, um das Löschen zu prüfen.' : undefined;
+        if (reason) kept.push({ name: s(r.msdyn_name) ?? '–', reason });
+        return reason ? [] : [{ set: 'msdyn_workorders' as const, id, name: s(r.msdyn_name) ?? '–', books: own, reqs: reqsOf.get(id) ?? [] }];
+      }),
+      ...services.map((r) => { const id = String(r.activityid); return { set: 'serviceappointments' as const, id, name: s(r.subject) ?? '–', books: booksOf.get(id) ?? [], reqs: reqsOf.get(id) ?? [] }; }),
+    ];
+    const reqIds = parts.flatMap((p) => p.reqs.map((r) => String(r.msdyn_resourcerequirementid)));
+    // Ohne Rechte auf die Tabelle hat auch niemand Abhängigkeiten gesehen
+    const links = await Promise.all(['_modus_vorgaengerid_value', '_modus_nachfolgerid_value'].map((c) => anyOf(c, reqIds, (f) => list('modus_taetigkeitsabhaengigkeits', { select: ['modus_taetigkeitsabhaengigkeitid'], filter: f, top: 5000 })))).then((x) => [...new Set(x.flat().map((l) => String(l.modus_taetigkeitsabhaengigkeitid)))]).catch(() => []);
+    return { parts, kept, links, begun };
+  }
+  async deletion(t: DeleteTarget): Promise<Deletion> {
+    const { parts, kept, links, begun } = await this.doomed(t), books = parts.flatMap((p) => p.books);
+    return {
+      orders: parts.filter((p) => p.set === 'msdyn_workorders').length, services: parts.filter((p) => p.set === 'serviceappointments').length, bookings: books.length, started: books.filter(begun).length, links: links.length, kept,
+      steps: links.length + books.length + parts.reduce((sum, p) => sum + 1 + p.reqs.length, 0) + Number(t.kind === 'project'),
+    };
+  }
+  async remove(t: DeleteTarget, onStep: (done: number) => void) {
+    // Frisch laden, damit nichts übersehen wird, das seit der Rückfrage dazukam
+    const { parts, kept, links } = await this.doomed(t);
+    if (t.kind !== 'project' && !parts.length) throw new Error(kept[0]?.reason ?? 'Den Datensatz gibt es nicht mehr.');
+    let done = 0;
+    const drop = async (set: SetName, id: string) => { await remove(set, id); onStep(++done); };
+    try {
+      for (const id of links) await drop('modus_taetigkeitsabhaengigkeits', id);
+      // Nacheinander, weil Field Service nach jedem Termin denselben Bedarf und Auftrag fortschreibt
+      for (const p of parts) {
+        for (const b of p.books) await drop('bookableresourcebookings', String(b.bookableresourcebookingid));
+        for (const r of p.reqs) await drop('msdyn_resourcerequirements', String(r.msdyn_resourcerequirementid));
+        await drop(p.set, p.id);
+      }
+      if (t.kind === 'project') await drop('m365_salesprojekts', t.id);
+    } catch (e) {
+      throw new Error(`${done ? 'Ein Teil ist schon gelöscht, der Rest steht noch in Dynamics. Du kannst es erneut versuchen.' : 'Es wurde nichts gelöscht.'} ${e instanceof Error ? e.message : ''}`, { cause: e });
+    }
+    // Übrig gebliebene Klammern um Teambuchungen stören nicht, deshalb ist ein Fehler hier egal
+    const headers = [...new Set(parts.flatMap((p) => p.books.flatMap((b) => s(b._header_value) ?? [])))];
+    const used = await anyOf('_header_value', headers, (f) => list('bookableresourcebookings', { select: ['_header_value'], filter: f, top: 5000 })).catch(() => undefined);
+    if (used) for (const h of headers) if (!used.some((b) => b._header_value === h)) await remove('bookableresourcebookingheaders', h).catch(() => undefined);
   }
 
   // ---------- Plantafel ----------

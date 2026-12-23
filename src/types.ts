@@ -321,3 +321,8 @@ export interface TaskLink { id: string; taskId: string }
 export interface TaskMove { task: ProjectTask; /** Arbeitstage, negativ heißt früher */ days: number; moves: { booking: TaskBooking; start: Date; end: Date }[]; window?: { from: Date; to: Date } }
 /** Ein Termin einer Serie */
 export interface SeriesSlot { resourceId: string; start: Date; end: Date }
+
+/** Was gelöscht werden soll */
+export interface DeleteTarget { kind: 'project' | 'order' | 'service'; id: string; name: string }
+/** Was dabei verschwindet. `kept` sind Arbeitsaufträge, die Dynamics nicht löschen lässt. */
+export interface Deletion { orders: number; services: number; bookings: number; /** davon begonnen oder erledigt */ started: number; links: number; kept: { name: string; reason: string }[]; steps: number }

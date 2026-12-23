@@ -1,12 +1,13 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, SERVICE_STATUS, STATUS } from '../config';
 import { minutesBetween } from '../format';
 import { SLA_STATUS } from '../sla';
+import type { Deletion, DeleteTarget } from '../types';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Project, ProjectInput, ProjectTask, TaskMove, SeriesSlot, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Sla, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
-import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS, PROJECT_COLORS } from './shared';
+import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS, projectColor } from './shared';
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const at = (day: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -101,9 +102,9 @@ export class DemoProvider implements DataProvider {
   ];
 
   private projectList: Omit<Project, 'color'>[] = [
-    { id: 'p1', number: 'P_001001', name: 'Neubau Kältezentrale', account: ACCOUNTS[0], lead: USERS[1], start: dayAt(-20), end: dayAt(75) },
-    { id: 'p2', number: 'P_001002', name: 'Modernisierung Backstube', account: ACCOUNTS[2], lead: ME, start: dayAt(12), end: dayAt(100) },
-    { id: 'p3', number: 'P_001003', name: 'Klimatisierung Station 4', account: ACCOUNTS[3] },
+    { id: 'p1', number: 'P_001004', name: 'Neubau Kältezentrale', account: ACCOUNTS[0], lead: USERS[1], start: dayAt(-20), end: dayAt(75) },
+    { id: 'p2', number: 'P_001005', name: 'Modernisierung Backstube', account: ACCOUNTS[2], lead: ME, start: dayAt(12), end: dayAt(100) },
+    { id: 'p3', number: 'P_001006', name: 'Klimatisierung Station 4', account: ACCOUNTS[3] },
   ];
   private taskList: Omit<ProjectTask, 'bookings' | 'requirement' | 'statusName'>[] = [];
   constructor() {
@@ -128,10 +129,10 @@ export class DemoProvider implements DataProvider {
     const t = this.taskList[2];
     this.reqs.push({ id: 'pr3', name: t.number!, duration: t.effort, workOrder: ref(t.id, t.number!), ...site(0), project: { id: t.projectId, task: t.title }, createdOn: ago(100), from: t.from, to: t.to });
   }
-  async projects() { return copy(this.projectList.map((p, i) => ({ ...p, color: PROJECT_COLORS[i % PROJECT_COLORS.length] }))); }
+  async projects() { return copy(this.projectList.map((p, i) => ({ ...p, color: projectColor(p.number, i) }))); }
   async saveProject(p: ProjectInput, id?: string) {
     if (id) Object.assign(this.projectList.find((x) => x.id === id)!, p);
-    else this.projectList.push({ ...p, id: id = uid(), number: `P_00100${this.projectList.length + 1}` });
+    else this.projectList.push({ ...p, id: id = uid(), number: `P_00${1004 + this.projectList.length}` });
     return id;
   }
   async projectTasks() {
@@ -154,6 +155,31 @@ export class DemoProvider implements DataProvider {
       for (const x of m.moves) { Object.assign(this.books.find((b) => b.id === x.booking.id)!, { start: x.start.toISOString(), end: x.end.toISOString() }); onStep(++done); }
       if (m.window) for (const x of [this.taskList.find((t) => t.id === m.task.id), this.reqs.find((r) => (r.workOrder ?? r.service)?.id === m.task.id)]) if (x) Object.assign(x, { from: m.window.from.toISOString(), to: m.window.to.toISOString() });
     }
+  }
+  private doomed(t: DeleteTarget) {
+    const ids = t.kind === 'project' ? this.taskList.filter((x) => x.projectId === t.id).map((x) => x.id) : [t.id], tasks = this.taskList.filter((x) => ids.includes(x.id));
+    // Damit sich die Sperre ohne Umgebung prüfen lässt
+    const posted = tasks.filter((x) => x.number && this.books.some((b) => b.workOrder?.id === x.id && b.phase === PHASE.completed));
+    const free = ids.filter((id) => !posted.some((w) => w.id === id));
+    return { ids: free, tasks, posted, books: this.books.filter((b) => free.includes((b.workOrder ?? b.service)?.id ?? '')) };
+  }
+  async deletion(t: DeleteTarget): Promise<Deletion> {
+    const { ids, tasks, posted, books } = this.doomed(t), services = t.kind === 'service' ? 1 : tasks.filter((x) => !x.number).length;
+    return {
+      orders: ids.length - services, services, bookings: books.length, started: books.filter((b) => ![PHASE.scheduled, PHASE.canceled].some((x) => x === b.phase)).length,
+      links: this.taskList.reduce((sum, x) => sum + (x.after ?? []).filter((l) => ids.includes(x.id) || ids.includes(l.taskId)).length, 0), kept: posted.map((w) => ({ name: w.number!, reason: 'Ein Termin ist schon abgeschlossen, und abgeschlossene Termine lässt Dynamics nicht löschen.' })), steps: books.length + ids.length,
+    };
+  }
+  async remove(t: DeleteTarget, onStep: (done: number) => void) {
+    if (t.name.includes('Löschfehler')) throw new Error('Es wurde nichts gelöscht. Dir fehlt das Recht zum Löschen.');
+    const { ids, books } = this.doomed(t);
+    for (const i of books.keys()) { await new Promise((ok) => setTimeout(ok, 15)); onStep(i + 1); }
+    const gone = (id?: string) => !!id && ids.includes(id);
+    this.books = this.books.filter((b) => !gone((b.workOrder ?? b.service)?.id)); this.reqs = this.reqs.filter((r) => !gone((r.workOrder ?? r.service)?.id));
+    this.wos = this.wos.filter((w) => !gone(w.id)); this.acts = this.acts.filter((a) => !gone(a.id)); this.taskList = this.taskList.filter((x) => !gone(x.id));
+    for (const x of this.taskList) x.after = x.after?.filter((l) => !gone(l.taskId));
+    if (t.kind === 'project') this.taskList = this.taskList.filter((x) => x.projectId !== t.id);
+    if (t.kind === 'project') this.projectList = this.projectList.filter((p) => p.id !== t.id);
   }
   /** Bedarf einer Tätigkeit so weit offen halten, wie noch Aufwand übrig ist */
   private reopen(id: string) {

@@ -23,3 +23,6 @@ export function checkTeamMove(b: Booking, resourceId: string) {
 export const teamPrefix = (p: TeamPart) => (p.end.getTime() - p.start.getTime() > 26 * 3600_000 ? TEAM_NAMES.longer : TEAM_NAMES.day);
 /** Nächste freie Nummer für ein Team */
 export const nextTeamName = (prefix: string, names: string[]) => `${prefix} ${Math.max(0, ...names.map((x) => Number(/(\d+)$/.exec(x)?.[1] ?? 0))) + 1}`;
+
+/** Farbe nach der Projektnummer (die erste in Presales endet auf 1004), damit sie auch bleibt, wenn andere Projekte gelöscht werden */
+export const projectColor = (number: string | undefined, index: number) => PROJECT_COLORS[(/\d+$/.test(number ?? '') ? Number(/\d+$/.exec(number!)![0]) - 4 : index) % PROJECT_COLORS.length];

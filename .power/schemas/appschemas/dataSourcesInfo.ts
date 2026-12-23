@@ -197,6 +197,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "msdyn_actuals": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_actualid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "msdyn_bpf_989e9b1857e24af18787d5143b67523bs": {
     "tableId": "",
     "version": "",

@@ -243,6 +243,11 @@
           "entitySetName": "modus_taetigkeitsabhaengigkeits",
           "logicalName": "modus_taetigkeitsabhaengigkeit",
           "isHidden": false
+        },
+        "tats_chlicheressourcen": {
+          "entitySetName": "msdyn_actuals",
+          "logicalName": "msdyn_actual",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

@@ -3,6 +3,7 @@ import { CalendarLtrRegular, SearchRegular, TicketDiagonalRegular } from '@fluen
 import { useApp, useLoad, useView } from '../app-context';
 import { WO } from '../config';
 import { fmtDateTime, fmtRelative } from '../format';
+import { DeleteButton } from '../components/DeleteDialog';
 import { AssetTile } from '../components/AssetTile';
 import type { WorkOrder } from '../types';
 import { Dialog, Empty, Failed, Loading, MoreButton, Table, ViewToggle, type Column } from '../ui';
@@ -75,6 +76,7 @@ function OrderDialog({ w, onClose }: { w: WorkOrder; onClose: () => void }) {
   const { go } = useApp();
   return (
     <Dialog title={`Arbeitsauftrag ${w.number}`} onClose={onClose} footer={<>
+      <DeleteButton target={{ kind: 'order', id: w.id, name: w.summary ? `${w.number}, ${w.summary}` : w.number }} onDeleted={onClose} />
       {w.ticket && <button className="btn" onClick={() => { onClose(); go({ to: 'ticket', id: w.ticket!.id }); }}><TicketDiagonalRegular />Ticket öffnen</button>}
       <button className="btn primary" onClick={() => { onClose(); go({ to: 'board', itemId: w.id }); }}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel zeigen'}</button>
     </>}>

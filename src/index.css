@@ -458,3 +458,6 @@ dialog .sla { min-height: 28px; } .sla-meter { position: relative; height: 8px; 
 @media (max-width: 700px) { .pj-links-svg { left: 210px; width: calc(100% - 210px); } }
 .pj-block .pj-who { z-index: 2; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 @media (max-width: 700px) { .topbar .to-board span { display: none; } }
+.btn.danger { color: var(--red); } .btn.danger:hover:not(:disabled) { background: var(--red-soft); border-color: var(--red); }
+.btn.danger.solid { background: var(--red); border-color: var(--red); color: #fff; } .btn.danger.solid:hover:not(:disabled) { background: #8c0011; }
+.del-list { margin: 6px 0 0; padding-left: 20px; }
