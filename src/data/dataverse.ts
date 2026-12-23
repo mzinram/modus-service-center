@@ -5,11 +5,11 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Project, ProjectInput, ProjectTask, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
-import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, RESOURCE_COLORS, teamPrefix } from './shared';
+import { articleHtml, checkTeamMove, keywordsOf, nextTeamName, PROJECT_COLORS, RESOURCE_COLORS, teamPrefix } from './shared';
 import { toText } from './text';
 
 type Row = Record<string, unknown>;
@@ -67,6 +67,8 @@ const WO_COLS = [
   'msdyn_workorderid', 'msdyn_name', 'msdyn_workordersummary', 'msdyn_systemstatus', '_msdyn_workordertype_value', '_msdyn_serviceaccount_value',
   '_msdyn_customerasset_value', '_msdyn_servicerequest_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
 ];
+/** Datum ohne Uhrzeit als JJJJ-MM-TT in Ortszeit */
+const dayOf = (v: unknown) => { const t = s(v); if (!t || t.length === 10) return t; const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const toWorkOrder = (r: Row): WorkOrder => ({
   id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), systemStatus: n(r.msdyn_systemstatus) ?? 0,
   statusName: label(r, 'msdyn_systemstatus') ?? '–', type: lookup(r, 'msdyn_workordertype')?.name, account: lookup(r, 'msdyn_serviceaccount'),
@@ -74,13 +76,16 @@ const toWorkOrder = (r: Row): WorkOrder => ({
 });
 
 /** Ort und Kunde eines Arbeitsauftrags für Tafel und Karte */
-const PLACE_COLS = 'msdyn_workorderid,msdyn_name,msdyn_address1,msdyn_postalcode,msdyn_city,msdyn_latitude,msdyn_longitude,_msdyn_serviceaccount_value,_msdyn_servicerequest_value';
+const PLACE_COLS = 'msdyn_workorderid,msdyn_name,msdyn_address1,msdyn_postalcode,msdyn_city,msdyn_latitude,msdyn_longitude,_msdyn_serviceaccount_value,_msdyn_servicerequest_value,_modus_projektid_value,msdyn_workordersummary';
+/** Bezeichnung der Tätigkeit: erste Zeile der Kurzbeschreibung, sonst die Auftragsnummer */
+const taskName = (wo: Row) => toText(s(wo.msdyn_workordersummary))?.trim().split('\n')[0] || String(wo.msdyn_name);
 const place = (wo: Row) => {
   const account = lookup(wo, 'msdyn_serviceaccount');
   // 0/0 steht in alten Datensätzen für „nicht geocodiert“
   const known = !!n(wo.msdyn_latitude) && !!n(wo.msdyn_longitude);
   return {
     account: account?.name, accountId: account?.id, city: s(wo.msdyn_city), ticketId: s(wo._msdyn_servicerequest_value),
+    project: wo._modus_projektid_value ? { id: String(wo._modus_projektid_value), task: taskName(wo) } : undefined,
     address: [s(wo.msdyn_address1), [s(wo.msdyn_postalcode), s(wo.msdyn_city)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || undefined,
     lat: known ? n(wo.msdyn_latitude) : undefined, lon: known ? n(wo.msdyn_longitude) : undefined,
   };
@@ -94,14 +99,15 @@ const startPlace = (r: Row) => {
 };
 const travelCols = (start: Date, travel?: number): Row => (travel == null ? {} : { msdyn_estimatedtravelduration: Math.round(travel), msdyn_estimatedarrivaltime: new Date(start.getTime() + travel * 60000).toISOString() });
 
+const timeCols = (name: string, start: Date, end: Date) => ({ name: name.slice(0, 100), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) });
 const SERVICE_COLS = ['activityid', 'subject', 'description', 'location', 'statecode', 'statuscode', 'scheduledstart', 'scheduleddurationminutes', '_serviceid_value', '_regardingobjectid_value', 'createdon'];
 /** Kontakte (2) und Firmen (5) sind externe Personen, Benutzer (3) die eigenen */
 const EXTERNAL_TYPES = [2, 5];
 const PERSON_TYPES = [3, ...EXTERNAL_TYPES];
 const phaseOfStatus = (r: Row) => n(r.msdyn_fieldservicestatus) ?? SERVICE_STATUS[Number(r.msdyn_serviceappointmentstatus)]?.phase ?? PHASE.scheduled;
 /** Lädt Zeilen zu vielen IDs in Paketen, damit die Adresse der Abfrage nicht zu lang wird */
-async function anyOf(col: string, ids: string[], load: (filter: string) => Promise<Row[]>) {
-  const parts = Array.from({ length: Math.ceil(ids.length / 25) }, (_, i) => ids.slice(i * 25, i * 25 + 25));
+async function anyOf(col: string, ids: string[], load: (filter: string) => Promise<Row[]>, size = 25) {
+  const parts = Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, i * size + size));
   return (await Promise.all(parts.map((p) => load(p.map((id) => `${col} eq ${id}`).join(' or '))))).flat();
 }
 
@@ -581,7 +587,7 @@ export class DataverseProvider implements DataProvider {
       msdyn_workorderid: id, msdyn_systemstatus: WO.unscheduled, msdyn_taxable: taxable, 'msdyn_taxcode@odata.bind': bind('msdyn_taxcodes', taxCode),
       msdyn_workordersummary: w.summary, msdyn_instructions: w.instructions, msdyn_timefrompromised: w.windowStart, msdyn_timetopromised: w.windowEnd,
       msdyn_primaryincidentestimatedduration: w.incidentType ? w.duration : undefined,
-      'msdyn_servicerequest@odata.bind': bind('incidents', w.ticketId),
+      'msdyn_servicerequest@odata.bind': bind('incidents', w.ticketId), 'modus_ProjektId@odata.bind': bind('m365_salesprojekts', w.projectId),
       'msdyn_serviceaccount@odata.bind': bind('accounts', w.account.id),
       'msdyn_billingaccount@odata.bind': bind('accounts', lookup(a, 'msdyn_billingaccount')?.id ?? w.account.id),
       'msdyn_serviceterritory@odata.bind': bind('territories', lookup(a, 'msdyn_serviceterritory')?.id),
@@ -629,7 +635,7 @@ export class DataverseProvider implements DataProvider {
   }
   /** Gültige Buchungen zu Serviceaktivitäten, früheste zuerst */
   private async serviceBookings(ids: string[]) {
-    const rows = await anyOf('_msdyn_serviceappointment_value', ids, (f) => list('bookableresourcebookings', { select: ['bookableresourcebookingid', 'starttime', 'endtime', '_resource_value', '_msdyn_serviceappointment_value'], expand: ['BookingStatus($select=status)'], filter: `statecode eq 0 and (${f})`, orderBy: ['starttime asc'], top: 1000 }));
+    const rows = await anyOf('_msdyn_serviceappointment_value', ids, (f) => list('bookableresourcebookings', { select: ['bookableresourcebookingid', 'starttime', 'endtime', '_resource_value', '_msdyn_serviceappointment_value', 'msdyn_estimatedtravelduration'], expand: ['BookingStatus($select=status,msdyn_fieldservicestatus,msdyn_serviceappointmentstatus)'], filter: `statecode eq 0 and (${f})`, orderBy: ['starttime asc'], top: 5000 }), 10);
     return rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3);
   }
   private async serviceRequirements(ids: string[]) {
@@ -637,14 +643,15 @@ export class DataverseProvider implements DataProvider {
     // Bei mehreren zählt der älteste
     return new Map(rows.reverse().map((r) => [String(r._msdyn_serviceappointment_value), r]));
   }
-  /** Kunde und Ticket zu Serviceaktivitäten; der Kunde steht nur am Ticket */
+  /** Kunde und Ticket oder Projekt zu Serviceaktivitäten; der Kunde steht nur dort */
   private async serviceContext(rows: Row[]) {
     const refs = rows.map((r) => lookup(r, 'regardingobjectid'));
     const tickets = await anyOf('incidentid', [...new Set(refs.filter((x) => x?.type === 'incident').map((x) => x!.id))], (f) => list('incidents', { select: ['incidentid', '_customerid_value'], filter: f, top: 1000 }));
-    const customer = new Map(tickets.map((t) => [String(t.incidentid), lookup(t, 'customerid')]));
+    const projects = await anyOf('m365_salesprojektid', [...new Set(refs.filter((x) => x?.type === 'm365_salesprojekt').map((x) => x!.id))], (f) => list('m365_salesprojekts', { select: ['m365_salesprojektid', '_m365_kunde_value'], filter: f, top: 1000 }));
+    const customer = new Map([...tickets.map((t) => [String(t.incidentid), lookup(t, 'customerid')] as const), ...projects.map((x) => [String(x.m365_salesprojektid), lookup(x, 'm365_kunde')] as const)]);
     return (r: Row) => {
-      const ref = lookup(r, 'regardingobjectid'), who = ref?.type === 'incident' ? customer.get(ref.id) : ref?.type === 'account' || ref?.type === 'contact' ? ref : undefined;
-      return { account: who?.name, accountId: who?.type === 'account' ? who.id : undefined, ticketId: ref?.type === 'incident' ? ref.id : undefined, address: s(r.location) };
+      const ref = lookup(r, 'regardingobjectid'), project = ref?.type === 'm365_salesprojekt', who = ref?.type === 'incident' || (project && ref) ? customer.get(ref.id) : ref?.type === 'account' || ref?.type === 'contact' ? ref : undefined;
+      return { account: who?.name, accountId: who?.type === 'account' ? who.id : undefined, ticketId: ref?.type === 'incident' ? ref.id : undefined, address: s(r.location), project: project && ref ? { id: ref.id, task: s(r.subject) ?? '(ohne Betreff)' } : undefined };
     };
   }
   /** Auch Serviceaktivitäten aus der Standard-App, die noch keinen Bedarf haben, lassen sich einplanen. */
@@ -672,6 +679,7 @@ export class DataverseProvider implements DataProvider {
     await create('serviceappointments', {
       activityid: id, subject: a.title, description: a.text, location: address || (a.site ? a.site.name : 'Im Haus oder aus der Ferne'), scheduledstart: start.toISOString(), scheduledend: new Date(start.getTime() + a.duration * 60000).toISOString(),
       'serviceid_serviceappointment@odata.bind': bind('services', a.service.id), 'regardingobjectid_incident_serviceappointment@odata.bind': bind('incidents', a.ticketId),
+      'regardingobjectid_m365_salesprojekt_serviceappointment@odata.bind': bind('m365_salesprojekts', a.projectId),
       // 11 = Kunde
       serviceappointment_activity_parties: a.customer && [{ participationtypemask: 11, [`partyid_${a.customer.type === 'contact' ? 'contact' : 'account'}@odata.bind`]: bind(a.customer.type === 'contact' ? 'contacts' : 'accounts', a.customer.id) }],
     });
@@ -690,10 +698,65 @@ export class DataverseProvider implements DataProvider {
     if (req.has(id) && status) await update('msdyn_resourcerequirements', String(req.get(id)!.msdyn_resourcerequirementid), { 'msdyn_Status@odata.bind': bind('msdyn_requirementstatuses', String(status.msdyn_requirementstatusid)) });
   }
   /** Die Standardlogik gleicht die Serviceaktivität mit der Buchung ab. Hier wird nur nachgezogen, was danach noch abweicht. */
-  private async syncService(id: string, status: number, start?: string, end?: string) {
-    const r = await get('serviceappointments', id, { select: ['statuscode', 'scheduledstart', 'scheduledend'] });
+  private async syncService(id: string, wanted: number) {
+    const [r, books] = await Promise.all([get('serviceappointments', id, { select: ['statuscode', 'scheduledstart', 'scheduledend'] }), this.serviceBookings([id])]);
+    // Bei mehreren Terminen reicht die Serviceaktivität vom ersten bis zum letzten und ist erst fertig, wenn alle es sind
+    const states = books.map((b) => n((b.BookingStatus as Row | null)?.msdyn_serviceappointmentstatus));
+    const status = (!states.length || states.every((x) => x === states[0]) ? states[0] : states.some((x) => x && x > SERVICE.reserved) ? SERVICE.running : SERVICE.reserved) ?? wanted;
+    const start = books.map((b) => String(b.starttime)).sort()[0], end = books.map((b) => String(b.endtime)).sort().at(-1);
     if (start && end && (Date.parse(String(r.scheduledstart)) !== Date.parse(start) || Date.parse(String(r.scheduledend)) !== Date.parse(end))) await update('serviceappointments', id, { scheduledstart: start, scheduledend: end });
     if (r.statuscode !== status) await update('serviceappointments', id, { statecode: SERVICE_STATUS[status].state, statuscode: status });
+  }
+
+  // ---------- Projekte ----------
+  async projects(): Promise<Project[]> {
+    // Auch inaktive laden, damit sich die Farbe eines Projekts nie ändert
+    const rows = await list('m365_salesprojekts', { select: ['m365_salesprojektid', 'm365_projektid', 'm365_thema', '_m365_kunde_value', '_m365_projektleiter_value', 'm365_startdatum', 'm365_enddatum', 'statecode'], orderBy: ['createdon asc'], top: 1000 });
+    return rows.map((r, i) => ({
+      id: String(r.m365_salesprojektid), number: s(r.m365_projektid) ?? '–', name: s(r.m365_thema) ?? s(r.m365_projektid) ?? '(ohne Namen)', account: lookup(r, 'm365_kunde'), lead: lookup(r, 'm365_projektleiter'),
+      start: dayOf(r.m365_startdatum), end: dayOf(r.m365_enddatum), color: PROJECT_COLORS[i % PROJECT_COLORS.length], open: r.statecode === 0,
+    })).filter((p) => p.open);
+  }
+  async saveProject(p: ProjectInput, id?: string) {
+    const midnight = (d: string) => new Date(`${d}T00:00`).toISOString();
+    const rec: Row = { m365_thema: p.name, m365_startdatum: midnight(p.start), m365_enddatum: midnight(p.end), 'm365_Kunde@odata.bind': bind('accounts', p.account?.id), 'm365_Projektleiter@odata.bind': bind('systemusers', p.lead?.id) };
+    if (!id) { const key = crypto.randomUUID(); await create('m365_salesprojekts', { m365_salesprojektid: key, ...rec }); return key; }
+    // Leeren heißt null, sonst bliebe die alte Zuordnung stehen
+    await update('m365_salesprojekts', id, { ...rec, 'm365_Kunde@odata.bind': rec['m365_Kunde@odata.bind'] ?? null, 'm365_Projektleiter@odata.bind': rec['m365_Projektleiter@odata.bind'] ?? null });
+    return id;
+  }
+  async projectTasks(): Promise<ProjectTask[]> {
+    const projects = (await this.projects()).map((p) => p.id);
+    const [orders, services] = await Promise.all([
+      anyOf('_modus_projektid_value', projects, (f) => list('msdyn_workorders', { select: [...PLACE_COLS.split(','), 'msdyn_systemstatus', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'createdon'], filter: `msdyn_systemstatus ne ${WO.canceled} and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
+      anyOf('_regardingobjectid_value', projects, (f) => list('serviceappointments', { select: SERVICE_COLS, filter: `statecode ne 2 and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
+    ]);
+    const orderIds = orders.map((r) => String(r.msdyn_workorderid)), serviceIds = services.map((r) => String(r.activityid));
+    const [orderBooks, orderReqs, serviceBooks, serviceReqs, context] = await Promise.all([
+      anyOf('_msdyn_workorder_value', orderIds, (f) => list('bookableresourcebookings', { select: ['bookableresourcebookingid', 'starttime', 'endtime', '_resource_value', '_msdyn_workorder_value', 'msdyn_estimatedtravelduration'], expand: ['BookingStatus($select=status,msdyn_fieldservicestatus,msdyn_serviceappointmentstatus)'], filter: `statecode eq 0 and (${f})`, orderBy: ['starttime asc'], top: 5000 }), 10),
+      anyOf('_msdyn_workorder_value', orderIds, (f) => list('msdyn_resourcerequirements', { select: ['msdyn_resourcerequirementid', 'msdyn_name', 'msdyn_duration', '_msdyn_workorder_value'], filter: `statecode eq 0 and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
+      this.serviceBookings(serviceIds), this.serviceRequirements(serviceIds), this.serviceContext(services),
+    ]);
+    const toBooking = (b: Row) => ({ id: String(b.bookableresourcebookingid), resourceId: String(b._resource_value), resource: lookup(b, 'resource')?.name ?? '–', start: String(b.starttime), end: String(b.endtime), travel: n(b.msdyn_estimatedtravelduration), phase: phaseOfStatus((b.BookingStatus as Row | null) ?? {}) });
+    const live = groupBy(orderBooks.filter((b) => (b.BookingStatus as Row | null)?.status !== 3), (b) => String(b._msdyn_workorder_value));
+    const reqs = groupBy(orderReqs, (r) => String(r._msdyn_workorder_value)), books = groupBy(serviceBooks, (b) => String(b._msdyn_serviceappointment_value));
+    return [
+      ...orders.map((r) => {
+        // Bei mehreren Bedarfen zählt der älteste, wie bei Serviceaktivitäten
+        const id = String(r.msdyn_workorderid), req = reqs.get(id)?.[0], number = String(r.msdyn_name), effort = n(req?.msdyn_duration) ?? 0;
+        return {
+          id, projectId: String(r._modus_projektid_value), title: taskName(r), number, statusName: label(r, 'msdyn_systemstatus') ?? '–', done: [WO.completed, WO.posted].some((x) => x === r.msdyn_systemstatus), effort, from: s(r.msdyn_timefrompromised), to: s(r.msdyn_timetopromised),
+          requirement: { id: s(req?.msdyn_resourcerequirementid) ?? '', name: s(req?.msdyn_name) ?? number, duration: effort, workOrder: { id, name: number }, ...place(r), createdOn: String(r.createdon) }, bookings: (live.get(id) ?? []).map(toBooking),
+        };
+      }),
+      ...services.map((r) => {
+        const id = String(r.activityid), req = serviceReqs.get(id), title = s(r.subject) ?? '(ohne Betreff)', effort = n(req?.msdyn_duration) || n(r.scheduleddurationminutes) || 60;
+        return {
+          id, projectId: lookup(r, 'regardingobjectid')!.id, title, statusName: label(r, 'statuscode') ?? '–', done: r.statecode === 1, effort, from: s(req?.msdyn_timefrompromised), to: s(req?.msdyn_timetopromised),
+          requirement: { id, name: title, duration: effort, service: { id, name: title }, ...context(r), lat: n(req?.msdyn_latitude) || undefined, lon: n(req?.msdyn_longitude) || undefined, createdOn: String(r.createdon) }, bookings: (books.get(id) ?? []).map(toBooking),
+        };
+      }),
+    ];
   }
 
   // ---------- Plantafel ----------
@@ -709,12 +772,18 @@ export class DataverseProvider implements DataProvider {
       .then((rows) => rows.map((r) => ({ id: String(r.bookingstatusid), name: String(r.name), phase: phaseOfStatus(r), service: r.msdyn_fieldservicestatus == null ? n(r.msdyn_serviceappointmentstatus) : undefined })).sort((a, b) => a.phase - b.phase))
       .catch((e) => { this.statuses = undefined; throw e; }));
   }
-  async bookings(from: string, to: string): Promise<Booking[]> {
-    const rows = await list('bookableresourcebookings', {
+  private bookingRows(from: string, to: string) {
+    return list('bookableresourcebookings', {
       select: ['bookableresourcebookingid', 'name', 'starttime', 'endtime', 'msdyn_estimatedtravelduration', 'msdyn_latitude', 'msdyn_longitude', '_resource_value', '_bookingstatus_value', '_header_value', 'msdyn_crewmembertype', '_msdyn_resourcegroup_value'],
       expand: ['BookingStatus($select=status,msdyn_fieldservicestatus,msdyn_serviceappointmentstatus)', 'msdyn_serviceappointment($select=activityid,subject,location,_regardingobjectid_value)', `msdyn_workorder($select=${PLACE_COLS})`],
-      filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 1000,
+      filter: `starttime lt ${to} and endtime gt ${from} and statecode eq 0`, orderBy: ['starttime asc'], top: 5000,
     });
+  }
+  async bookings(from: string, to: string): Promise<Booking[]> {
+    // Lange Zeiträume in Monatspaketen laden; ein Termin kann in zweien vorkommen
+    const last = Date.parse(to), parts: [string, string][] = [];
+    for (let t = Date.parse(from); t < last; t += 31 * 86400_000) parts.push([new Date(t).toISOString(), new Date(Math.min(t + 31 * 86400_000, last)).toISOString()]);
+    const rows = [...new Map((await Promise.all(parts.map(([a, b]) => this.bookingRows(a, b)))).flat().map((r) => [r.bookableresourcebookingid, r])).values()];
     const active = rows.filter((r) => (r.BookingStatus as Row | null)?.status !== 3);
     const phaseOf = (r: Row) => phaseOfStatus((r.BookingStatus as Row | null) ?? {});
     const context = await this.serviceContext(active.flatMap((r) => (r.msdyn_serviceappointment ? [r.msdyn_serviceappointment as Row] : [])));
@@ -816,23 +885,33 @@ export class DataverseProvider implements DataProvider {
     for (const { row, part } of kept) if (!part) await remove('bookableresourcegroups', row.id);
   }
 
-  async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
+  /** Liefert die Funktion, die einen Termin zu diesem Bedarf anlegt */
+  private async booker(r: Requirement) {
     const service = r.service?.id;
     const status = (await this.bookingStatuses()).find((x) => (service ? x.service === SERVICE.reserved : x.service == null && x.phase === PHASE.scheduled));
     if (!status) throw new Error(service ? 'In dieser Umgebung fehlt ein Buchungsstatus „Reserviert“ für Serviceaktivitäten.' : 'In dieser Umgebung fehlt ein Buchungsstatus „Geplant“ mit Field-Service-Zuordnung.');
     const requirement = service ? await this.requirementOf(r) : r.id;
     const what: Row = service ? { 'msdyn_serviceappointment@odata.bind': bind('serviceappointments', service), msdyn_latitude: r.lat, msdyn_longitude: r.lon } : { 'msdyn_workorder@odata.bind': bind('msdyn_workorders', r.workOrder!.id) };
-    const time = { name: r.name.slice(0, 100), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) };
-    const add = async (resourceId: string, extra: Row = {}) => {
+    return async (resourceId: string, start: Date, end: Date, travel?: number, extra: Row = {}) => {
       const id = crypto.randomUUID();
       await create('bookableresourcebookings', {
-        bookableresourcebookingid: id, ...travelCols(start, travel), ...time, bookingtype: 1, ...extra,
+        bookableresourcebookingid: id, ...travelCols(start, travel), ...timeCols(r.name, start, end), bookingtype: 1, ...extra,
         'Resource@odata.bind': bind('bookableresources', resourceId), 'BookingStatus@odata.bind': bind('bookingstatuses', status.id),
         ...what, 'msdyn_ResourceRequirement@odata.bind': bind('msdyn_resourcerequirements', requirement),
       });
       return id;
     };
-    const synced = async (id: string) => { if (service) await this.syncService(service, SERVICE.reserved, time.starttime, time.endtime); return id; };
+  }
+  async bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void) {
+    const add = await this.booker(r);
+    let done = 0;
+    // Nacheinander, weil Field Service nach jeder Buchung denselben Bedarf und Auftrag fortschreibt
+    try { for (const x of slots) { await add(x.resourceId, x.start, x.end); onStep(++done); } } finally { if (done && r.service) await this.syncService(r.service.id, SERVICE.reserved); }
+  }
+  async book(r: Requirement, who: string | DayTeam, start: Date, end: Date, travel?: number) {
+    const service = r.service?.id, time = timeCols(r.name, start, end), make = await this.booker(r);
+    const add = (resourceId: string, extra?: Row) => make(resourceId, start, end, travel, extra);
+    const synced = async (id: string) => { if (service) await this.syncService(service, SERVICE.reserved); return id; };
     if (typeof who === 'string') return synced(await add(who));
     const header = crypto.randomUUID(), done: string[] = [];
     try {
@@ -864,7 +943,7 @@ export class DataverseProvider implements DataProvider {
     const rec = (from: Date, to: Date, drive?: number): Row => ({ ...travelCols(from, drive), starttime: from.toISOString(), endtime: to.toISOString(), duration: Math.round((to.getTime() - from.getTime()) / 60000) });
     await this.forTeam(b, (id) => update('bookableresourcebookings', id, { ...rec(start, end, travel), ...(resourceId !== b.resourceId && { 'Resource@odata.bind': bind('bookableresources', resourceId) }) }),
       (id) => update('bookableresourcebookings', id, rec(new Date(b.start), new Date(b.end), b.travel)));
-    if (b.service) await this.syncService(b.service.id, (await this.bookingStatuses()).find((x) => x.id === b.statusId)?.service ?? SERVICE.reserved, start.toISOString(), end.toISOString());
+    if (b.service) await this.syncService(b.service.id, (await this.bookingStatuses()).find((x) => x.id === b.statusId)?.service ?? SERVICE.reserved);
   }
   async setBookingStatus(b: Booking, statusId: string) {
     const set = (to?: string) => (id: string) => update('bookableresourcebookings', id, { 'BookingStatus@odata.bind': bind('bookingstatuses', to) });

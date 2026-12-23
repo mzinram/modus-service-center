@@ -1,5 +1,5 @@
 import { BOARD, PHASE } from '../config';
-import type { Absence, Booking, DayTeam, Membership, Place, Requirement, Resource, TeamMember, TeamPart } from '../types';
+import type { Absence, Booking, DayTeam, Membership, Place, Requirement, Resource, SeriesSlot, TeamMember, TeamPart } from '../types';
 import { fmtDate, groupBy } from '../format';
 import { roadMinutes } from './geo';
 
@@ -128,3 +128,78 @@ export type Kind = 'order' | 'service';
 type Item = Pick<Booking, 'workOrder' | 'service'>;
 export const kindOf = (x: Item): Kind | undefined => (x.service ? 'service' : x.workOrder ? 'order' : undefined);
 export const itemId = (x: Item) => (x.service ?? x.workOrder)?.id;
+
+// ---------- Projekte ----------
+export const parseDay = (v: string) => new Date(`${v}T00:00`);
+/** Freie Abschnitte einer Zeitspanne von mindestens `min` Minuten */
+export function gaps(span: Span, busy: Span[], min = 30): Span[] {
+  const free: Span[] = [];
+  let t = span.start;
+  for (const b of [...busy].sort((a, c) => a.start - c.start)) {
+    if (b.end <= t || b.start >= span.end) continue;
+    if (b.start > t) free.push({ start: t, end: b.start });
+    t = Math.max(t, b.end);
+  }
+  if (t < span.end) free.push({ start: t, end: span.end });
+  return free.filter((x) => x.end - x.start >= min * MIN);
+}
+
+type Timed = { id: string; resourceId: string; start: string; end: string };
+/** Zu jedem Termin die anderen derselben Ressource, die sich mit ihm überschneiden */
+export function overlaps<T extends Timed>(bookings: T[]) {
+  const hits = new Map<string, T[]>();
+  for (const own of groupBy(bookings, (b) => b.resourceId).values()) {
+    const sorted = own.map((b) => ({ b, ...spanOf(b) })).sort((a, c) => a.start - c.start);
+    sorted.forEach((x, i) => {
+      for (const y of sorted.slice(i + 1)) {
+        if (y.start >= x.end) break;
+        hits.set(x.b.id, [...(hits.get(x.b.id) ?? []), y.b]);
+        hits.set(y.b.id, [...(hits.get(y.b.id) ?? []), x.b]);
+      }
+    });
+  }
+  return hits;
+}
+
+export interface SeriesInput { from: Date; to: Date; /** 0 = Sonntag */ weekdays: number[]; /** Beginn in Minuten ab Mitternacht */ begin: number; minutes: number; people: string[]; /** höchstens so viele Minuten verplanen */ limit?: number }
+export interface SeriesPlan { slots: SeriesSlot[]; minutes: number; /** Tage, an denen eine Person ganz oder teilweise belegt ist */ cuts: { resourceId: string; day: Date; by: string[]; away: boolean; /** verplante Minuten an diesem Tag */ left: number }[] }
+/** Ein Termin je Person und Arbeitstag. Vorhandene Termine und Abwesenheiten bleiben frei, der Rest des Tages wird genutzt. */
+export function series(p: SeriesInput, bookings: Timed[], absences: Absence[], nameOf: (b: Timed) => string): SeriesPlan {
+  const plan: SeriesPlan = { slots: [], minutes: 0, cuts: [] };
+  const own = groupBy(bookings, (b) => b.resourceId), off = groupBy(absences, (a) => a.resourceId);
+  const room = () => (p.limit ?? Infinity) - plan.minutes;
+  for (let day = startOfDay(p.from); day <= p.to && room() >= 15; day = addDays(day, 1)) {
+    if (!p.weekdays.includes(day.getDay())) continue;
+    for (const resourceId of p.people) {
+      if (room() < 15) break;
+      const at = new Date(day); at.setMinutes(p.begin);
+      const span = { start: at.getTime(), end: at.getTime() + p.minutes * MIN }, inside = (x: { start: string; end: string }) => Date.parse(x.start) < span.end && Date.parse(x.end) > span.start;
+      const hit = own.get(resourceId)?.filter(inside) ?? [], away = off.get(resourceId)?.filter(inside) ?? [];
+      let left = 0;
+      for (const g of gaps(span, [...hit, ...away].map(spanOf))) {
+        const minutes = Math.min((g.end - g.start) / MIN, room());
+        if (minutes < 15) break;
+        plan.slots.push({ resourceId, start: new Date(g.start), end: new Date(g.start + minutes * MIN) });
+        plan.minutes += minutes; left += minutes;
+      }
+      if (hit.length || away.length) plan.cuts.push({ resourceId, day, by: [...hit.map(nameOf), ...away.map((a) => a.name)], away: !hit.length, left });
+    }
+  }
+  return plan;
+}
+
+export interface Run<T> { start: Date; /** erster Tag danach */ end: Date; items: T[] }
+/** Fasst Termine an aufeinanderfolgenden Arbeitstagen zu einem Balken zusammen, Wochenenden unterbrechen ihn nicht. */
+export function runsOf<T extends { start: string; end: string }>(items: T[]): Run<T>[] {
+  const runs: Run<T>[] = [];
+  for (const b of [...items].sort((a, c) => a.start.localeCompare(c.start))) {
+    const first = startOfDay(new Date(b.start)), end = addDays(startOfDay(new Date(Date.parse(b.end) - 1)), 1), run = runs.at(-1);
+    let next = run?.end;
+    while (next && next < first && next.getDay() % 6 === 0) next = addDays(next, 1);
+    if (run && next && next >= first) { run.items.push(b); if (end > run.end) run.end = end; } else runs.push({ start: first, end, items: [b] });
+  }
+  return runs;
+}
+/** Verplante Arbeitszeit ohne Anfahrt */
+export const workOf = (items: { start: string; end: string; travel?: number }[]) => items.reduce((sum, b) => sum + (Date.parse(b.end) - Date.parse(b.start)) / MIN - (b.travel ?? 0), 0);
+export const hoursText = (min: number) => `${(Math.round(min / 6) / 10).toLocaleString('de-DE')} Std.`;

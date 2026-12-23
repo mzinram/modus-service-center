@@ -3,6 +3,9 @@ import type { Booking, TeamPart } from '../types';
 
 export const RESOURCE_COLORS = ['#1d5b94', '#a51164', '#198754', '#b86a10', '#5e7198', '#0f7f8f'];
 
+/** Acht unterscheidbare Farben. Ein Projekt behält seine, weil die Reihenfolge der Anlage nie wechselt. */
+export const PROJECT_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
 const STOP = new Set('aber alle auch auf aus bei beim das dem den der des die dies diese ein eine einem einen einer eines fehlt für frage geht hat ich ihr im in ist keine kein kunde mehr mit nach nicht noch nur oder problem sehr sich sie sind über um und uns von vor weiter wie wir wird zu zum zur the and for with from not'.split(' '));
 /** Aussagekräftige Wörter eines Textes für die Artikelsuche, die längsten zuerst */
 export const keywordsOf = (text: string) => [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u))].filter((w) => w.length > 3 && !STOP.has(w)).sort((a, b) => b.length - a.length).slice(0, 6);

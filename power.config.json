@@ -233,6 +233,11 @@
           "entitySetName": "slakpiinstances",
           "logicalName": "slakpiinstance",
           "isHidden": false
+        },
+        "projekte": {
+          "entitySetName": "m365_salesprojekts",
+          "logicalName": "m365_salesprojekt",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

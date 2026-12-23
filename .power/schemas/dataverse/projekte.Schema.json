@@ -1,0 +1,577 @@
+{
+  "name": "m365_salesprojekt",
+  "title": "Projekte",
+  "schema": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "x-ms-dataverse-entity": true,
+      "x-ms-dataverse-entityset": "m365_salesprojekts",
+      "x-ms-dataverse-primary-id": "m365_salesprojektid",
+      "x-ms-dataverse-primary-name": "m365_projektid",
+      "properties": {
+        "createdby": {
+          "type": "string",
+          "title": "Erstellt von",
+          "x-ms-dataverse-attribute": "createdby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "CreatedBy",
+          "x-ms-dataverse-navigation-properties": [
+            "createdby"
+          ],
+          "x-ms-read-only": true
+        },
+        "createdbyname": {
+          "type": "string",
+          "title": "createdbyname",
+          "x-ms-dataverse-attribute": "createdbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "CreatedByName",
+          "x-ms-dataverse-attribute-of": "createdby",
+          "x-ms-read-only": true,
+          "maxLength": 100
+        },
+        "createdbyyominame": {
+          "type": "string",
+          "title": "createdbyyominame",
+          "x-ms-dataverse-attribute": "createdbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "CreatedByYomiName",
+          "x-ms-dataverse-attribute-of": "createdby",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "createdon": {
+          "type": "string",
+          "title": "Erstellt am",
+          "x-ms-dataverse-attribute": "createdon",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "CreatedOn",
+          "x-ms-read-only": true
+        },
+        "createdonbehalfby": {
+          "type": "string",
+          "title": "Erstellt von (Stellvertreter)",
+          "x-ms-dataverse-attribute": "createdonbehalfby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "CreatedOnBehalfBy",
+          "x-ms-dataverse-navigation-properties": [
+            "createdonbehalfby"
+          ],
+          "x-ms-read-only": true
+        },
+        "createdonbehalfbyname": {
+          "type": "string",
+          "title": "createdonbehalfbyname",
+          "x-ms-dataverse-attribute": "createdonbehalfbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "CreatedOnBehalfByName",
+          "x-ms-dataverse-attribute-of": "createdonbehalfby",
+          "x-ms-read-only": true,
+          "maxLength": 100
+        },
+        "createdonbehalfbyyominame": {
+          "type": "string",
+          "title": "createdonbehalfbyyominame",
+          "x-ms-dataverse-attribute": "createdonbehalfbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "CreatedOnBehalfByYomiName",
+          "x-ms-dataverse-attribute-of": "createdonbehalfby",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "importsequencenumber": {
+          "type": "string",
+          "title": "Importsequenznummer",
+          "x-ms-dataverse-attribute": "importsequencenumber",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ImportSequenceNumber"
+        },
+        "m365_bcprojektanlegen": {
+          "type": "string",
+          "title": "BC Projekt anlegen",
+          "x-ms-dataverse-attribute": "m365_bcprojektanlegen",
+          "x-ms-dataverse-type": "BooleanType",
+          "x-ms-schema-name": "m365_BCProjektanlegen",
+          "enum": [
+            "No",
+            "Yes"
+          ],
+          "x-ms-enum-values": [
+            0,
+            1
+          ],
+          "Color": [
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "06ba88f3-7642-ee11-bdf3-0022489ca94a",
+          "x-ms-isGlobal": false,
+          "x-ms-optionsetdisplayname": "BC Projekt anlegen",
+          "x-ms-optionSetType": "Boolean"
+        },
+        "m365_bcprojektanlegenname": {
+          "type": "string",
+          "title": "m365_bcprojektanlegenname",
+          "x-ms-dataverse-attribute": "m365_bcprojektanlegenname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "m365_bcprojektanlegenName",
+          "x-ms-dataverse-attribute-of": "m365_bcprojektanlegen",
+          "x-ms-read-only": true
+        },
+        "m365_enddatum": {
+          "type": "string",
+          "title": "Enddatum",
+          "x-ms-dataverse-attribute": "m365_enddatum",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "m365_Enddatum"
+        },
+        "m365_kunde": {
+          "type": "string",
+          "title": "Kunde",
+          "x-ms-dataverse-attribute": "m365_kunde",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "m365_Kunde",
+          "x-ms-dataverse-navigation-properties": [
+            "m365_Kunde"
+          ]
+        },
+        "m365_kundename": {
+          "type": "string",
+          "title": "m365_kundename",
+          "x-ms-dataverse-attribute": "m365_kundename",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_KundeName",
+          "x-ms-dataverse-attribute-of": "m365_kunde",
+          "x-ms-read-only": true,
+          "maxLength": 100
+        },
+        "m365_kundeyominame": {
+          "type": "string",
+          "title": "m365_kundeyominame",
+          "x-ms-dataverse-attribute": "m365_kundeyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_KundeYomiName",
+          "x-ms-dataverse-attribute-of": "m365_kunde",
+          "x-ms-read-only": true,
+          "maxLength": 160
+        },
+        "m365_primarerkontakt": {
+          "type": "string",
+          "title": "Primärer Kontakt",
+          "x-ms-dataverse-attribute": "m365_primarerkontakt",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "m365_PrimarerKontakt",
+          "x-ms-dataverse-navigation-properties": [
+            "m365_PrimarerKontakt"
+          ]
+        },
+        "m365_primarerkontaktname": {
+          "type": "string",
+          "title": "m365_primarerkontaktname",
+          "x-ms-dataverse-attribute": "m365_primarerkontaktname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_PrimarerKontaktName",
+          "x-ms-dataverse-attribute-of": "m365_primarerkontakt",
+          "x-ms-read-only": true,
+          "maxLength": 160
+        },
+        "m365_primarerkontaktyominame": {
+          "type": "string",
+          "title": "m365_primarerkontaktyominame",
+          "x-ms-dataverse-attribute": "m365_primarerkontaktyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_PrimarerKontaktYomiName",
+          "x-ms-dataverse-attribute-of": "m365_primarerkontakt",
+          "x-ms-read-only": true,
+          "maxLength": 450
+        },
+        "m365_projektid": {
+          "type": "string",
+          "title": "Projekt - ID",
+          "x-ms-dataverse-attribute": "m365_projektid",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_ProjektID",
+          "x-ms-dataverse-primary-name": true,
+          "maxLength": 100
+        },
+        "m365_projektleiter": {
+          "type": "string",
+          "title": "Projektleiter",
+          "x-ms-dataverse-attribute": "m365_projektleiter",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "m365_Projektleiter",
+          "x-ms-dataverse-navigation-properties": [
+            "m365_Projektleiter"
+          ]
+        },
+        "m365_projektleitername": {
+          "type": "string",
+          "title": "m365_projektleitername",
+          "x-ms-dataverse-attribute": "m365_projektleitername",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_ProjektleiterName",
+          "x-ms-dataverse-attribute-of": "m365_projektleiter",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "m365_projektleiteryominame": {
+          "type": "string",
+          "title": "m365_projektleiteryominame",
+          "x-ms-dataverse-attribute": "m365_projektleiteryominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_ProjektleiterYomiName",
+          "x-ms-dataverse-attribute-of": "m365_projektleiter",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "m365_qualitygates": {
+          "type": "string",
+          "title": "QualityGates",
+          "x-ms-dataverse-attribute": "m365_qualitygates",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "m365_QualityGates",
+          "enum": [
+            "Anlage",
+            "Ausschreibung",
+            "Direktgeschäft"
+          ],
+          "x-ms-enum-values": [
+            1,
+            2,
+            3
+          ],
+          "Color": [
+            "#47eb1a",
+            "#fc0d0d",
+            "#0a0101"
+          ],
+          "x-ms-optionsetmetadataid": "e853b909-309b-ee11-be37-0022489cacd6",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Sales Gates",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "m365_qualitygatesname": {
+          "type": "string",
+          "title": "m365_qualitygatesname",
+          "x-ms-dataverse-attribute": "m365_qualitygatesname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "m365_qualitygatesName",
+          "x-ms-dataverse-attribute-of": "m365_qualitygates",
+          "x-ms-read-only": true
+        },
+        "m365_salesprojektid": {
+          "type": "string",
+          "title": "Sales Projekt",
+          "x-ms-dataverse-attribute": "m365_salesprojektid",
+          "x-ms-dataverse-type": "UniqueidentifierType",
+          "x-ms-schema-name": "m365_SalesProjektId",
+          "x-ms-dataverse-primary-id": true,
+          "required": true,
+          "x-ms-keyType": "primary"
+        },
+        "m365_startdatum": {
+          "type": "string",
+          "title": "Startdatum",
+          "x-ms-dataverse-attribute": "m365_startdatum",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "m365_Startdatum"
+        },
+        "m365_thema": {
+          "type": "string",
+          "title": "Thema",
+          "x-ms-dataverse-attribute": "m365_thema",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "m365_Thema",
+          "maxLength": 100
+        },
+        "modifiedby": {
+          "type": "string",
+          "title": "Geändert von",
+          "x-ms-dataverse-attribute": "modifiedby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ModifiedBy",
+          "x-ms-dataverse-navigation-properties": [
+            "modifiedby"
+          ],
+          "x-ms-read-only": true
+        },
+        "modifiedbyname": {
+          "type": "string",
+          "title": "modifiedbyname",
+          "x-ms-dataverse-attribute": "modifiedbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ModifiedByName",
+          "x-ms-dataverse-attribute-of": "modifiedby",
+          "x-ms-read-only": true,
+          "maxLength": 100
+        },
+        "modifiedbyyominame": {
+          "type": "string",
+          "title": "modifiedbyyominame",
+          "x-ms-dataverse-attribute": "modifiedbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ModifiedByYomiName",
+          "x-ms-dataverse-attribute-of": "modifiedby",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "modifiedon": {
+          "type": "string",
+          "title": "Geändert am",
+          "x-ms-dataverse-attribute": "modifiedon",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "ModifiedOn",
+          "x-ms-read-only": true
+        },
+        "modifiedonbehalfby": {
+          "type": "string",
+          "title": "Geändert von (Stellvertreter)",
+          "x-ms-dataverse-attribute": "modifiedonbehalfby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ModifiedOnBehalfBy",
+          "x-ms-dataverse-navigation-properties": [
+            "modifiedonbehalfby"
+          ],
+          "x-ms-read-only": true
+        },
+        "modifiedonbehalfbyname": {
+          "type": "string",
+          "title": "modifiedonbehalfbyname",
+          "x-ms-dataverse-attribute": "modifiedonbehalfbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ModifiedOnBehalfByName",
+          "x-ms-dataverse-attribute-of": "modifiedonbehalfby",
+          "x-ms-read-only": true,
+          "maxLength": 100
+        },
+        "modifiedonbehalfbyyominame": {
+          "type": "string",
+          "title": "modifiedonbehalfbyyominame",
+          "x-ms-dataverse-attribute": "modifiedonbehalfbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ModifiedOnBehalfByYomiName",
+          "x-ms-dataverse-attribute-of": "modifiedonbehalfby",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "overriddencreatedon": {
+          "type": "string",
+          "title": "Datensatz erstellt am",
+          "x-ms-dataverse-attribute": "overriddencreatedon",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "OverriddenCreatedOn"
+        },
+        "ownerid": {
+          "type": "string",
+          "title": "Besitzer",
+          "x-ms-dataverse-attribute": "ownerid",
+          "x-ms-dataverse-type": "OwnerType",
+          "x-ms-schema-name": "OwnerId",
+          "required": true
+        },
+        "owneridname": {
+          "type": "string",
+          "title": "owneridname",
+          "x-ms-dataverse-attribute": "owneridname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "OwnerIdName",
+          "x-ms-dataverse-attribute-of": "ownerid",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "owneridtype": {
+          "type": "string",
+          "title": "owneridtype",
+          "x-ms-dataverse-attribute": "owneridtype",
+          "x-ms-dataverse-type": "EntityNameType",
+          "x-ms-schema-name": "OwnerIdType",
+          "x-ms-dataverse-attribute-of": "ownerid",
+          "required": true
+        },
+        "owneridyominame": {
+          "type": "string",
+          "title": "owneridyominame",
+          "x-ms-dataverse-attribute": "owneridyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "OwnerIdYomiName",
+          "x-ms-dataverse-attribute-of": "ownerid",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "owningbusinessunit": {
+          "type": "string",
+          "title": "Besitzer (Unternehmenseinheit)",
+          "x-ms-dataverse-attribute": "owningbusinessunit",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "OwningBusinessUnit",
+          "x-ms-dataverse-navigation-properties": [
+            "owningbusinessunit"
+          ],
+          "x-ms-read-only": true
+        },
+        "owningbusinessunitname": {
+          "type": "string",
+          "title": "owningbusinessunitname",
+          "x-ms-dataverse-attribute": "owningbusinessunitname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "OwningBusinessUnitName",
+          "x-ms-dataverse-attribute-of": "owningbusinessunit",
+          "x-ms-read-only": true,
+          "required": true,
+          "maxLength": 100
+        },
+        "owningteam": {
+          "type": "string",
+          "title": "Besitzer (Team)",
+          "x-ms-dataverse-attribute": "owningteam",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "OwningTeam",
+          "x-ms-dataverse-navigation-properties": [
+            "owningteam"
+          ],
+          "x-ms-read-only": true
+        },
+        "owninguser": {
+          "type": "string",
+          "title": "Besitzer (Benutzer)",
+          "x-ms-dataverse-attribute": "owninguser",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "OwningUser",
+          "x-ms-dataverse-navigation-properties": [
+            "owninguser"
+          ],
+          "x-ms-read-only": true
+        },
+        "processid": {
+          "type": "string",
+          "title": "Prozess-ID",
+          "x-ms-dataverse-attribute": "processid",
+          "x-ms-dataverse-type": "UniqueidentifierType",
+          "x-ms-schema-name": "processid"
+        },
+        "stageid": {
+          "type": "string",
+          "title": "(Veraltet) Phasen-ID",
+          "x-ms-dataverse-attribute": "stageid",
+          "x-ms-dataverse-type": "UniqueidentifierType",
+          "x-ms-schema-name": "stageid"
+        },
+        "statecode": {
+          "type": "string",
+          "title": "Status",
+          "x-ms-dataverse-attribute": "statecode",
+          "x-ms-dataverse-type": "StateType",
+          "x-ms-schema-name": "statecode",
+          "required": true,
+          "enum": [
+            "Aktiv",
+            "Inaktiv"
+          ],
+          "x-ms-enum-values": [
+            0,
+            1
+          ],
+          "Color": [
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "0de3384d-b4c9-ed11-b597-0022489ca65c",
+          "x-ms-isGlobal": false,
+          "x-ms-optionsetdisplayname": "Status",
+          "x-ms-optionSetType": "State"
+        },
+        "statecodename": {
+          "type": "string",
+          "title": "statecodename",
+          "x-ms-dataverse-attribute": "statecodename",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "statecodeName",
+          "x-ms-dataverse-attribute-of": "statecode",
+          "x-ms-read-only": true
+        },
+        "statuscode": {
+          "type": "string",
+          "title": "Statusgrund",
+          "x-ms-dataverse-attribute": "statuscode",
+          "x-ms-dataverse-type": "StatusType",
+          "x-ms-schema-name": "statuscode",
+          "enum": [
+            "Aktiv",
+            "Inaktiv"
+          ],
+          "x-ms-enum-values": [
+            1,
+            2
+          ],
+          "Color": [
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "20e3384d-b4c9-ed11-b597-0022489ca65c",
+          "x-ms-isGlobal": false,
+          "x-ms-optionsetdisplayname": "Statusgrund",
+          "x-ms-optionSetType": "Status"
+        },
+        "statuscodename": {
+          "type": "string",
+          "title": "statuscodename",
+          "x-ms-dataverse-attribute": "statuscodename",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "statuscodeName",
+          "x-ms-dataverse-attribute-of": "statuscode",
+          "x-ms-read-only": true
+        },
+        "timezoneruleversionnumber": {
+          "type": "string",
+          "title": "Versionsnummer der Zeitzonenregel",
+          "x-ms-dataverse-attribute": "timezoneruleversionnumber",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "TimeZoneRuleVersionNumber"
+        },
+        "traversedpath": {
+          "type": "string",
+          "title": "(Veraltet) Durchlaufener Pfad",
+          "x-ms-dataverse-attribute": "traversedpath",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "traversedpath",
+          "maxLength": 1250
+        },
+        "utcconversiontimezonecode": {
+          "type": "string",
+          "title": "Zeitzonencode für UTC-Konvertierung",
+          "x-ms-dataverse-attribute": "utcconversiontimezonecode",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "UTCConversionTimeZoneCode"
+        },
+        "versionnumber": {
+          "type": "string",
+          "title": "Versionsnummer",
+          "x-ms-dataverse-attribute": "versionnumber",
+          "x-ms-dataverse-type": "BigIntType",
+          "x-ms-schema-name": "VersionNumber",
+          "x-ms-read-only": true
+        }
+      },
+      "required": [
+        "createdbyyominame",
+        "createdonbehalfbyyominame",
+        "m365_salesprojektid",
+        "modifiedbyyominame",
+        "modifiedonbehalfbyyominame",
+        "ownerid",
+        "owneridname",
+        "owneridtype",
+        "owneridyominame",
+        "owningbusinessunitname",
+        "statecode"
+      ]
+    }
+  }
+}

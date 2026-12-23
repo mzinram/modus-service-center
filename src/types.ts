@@ -161,7 +161,9 @@ export interface WorkOrder {
 export interface WorkOrderOptions { types: (Ref & { priceList?: Ref })[]; incidentTypes: (Ref & { duration?: number })[]; priorities: Ref[]; priceLists: Ref[] }
 
 export interface NewWorkOrder {
-  ticketId: string;
+  /** Ticket oder Projekt, zu dem der Auftrag gehört */
+  ticketId?: string;
+  projectId?: string;
   account: Ref;
   contact?: Ref;
   type: Ref;
@@ -183,7 +185,7 @@ export interface ServiceActivity {
   start?: string; end?: string; people: string[];
 }
 export interface ServiceType extends Ref { duration?: number }
-export interface NewServiceActivity { ticketId: string; service: Ref; title: string; text?: string; duration: number; windowStart?: string; windowEnd?: string; /** Kunde des Tickets */ customer?: Ref; /** Firma, bei der gearbeitet wird; ohne sie ist die Aktivität ortsunabhängig */ site?: Ref }
+export interface NewServiceActivity { /** genau eines von beiden: Ticket oder Projekt */ ticketId?: string; projectId?: string; service: Ref; title: string; text?: string; duration: number; windowStart?: string; windowEnd?: string; /** Kunde des Tickets oder Projekts */ customer?: Ref; /** Firma, bei der gearbeitet wird; ohne sie ist die Aktivität ortsunabhängig */ site?: Ref }
 
 /** Offener Bedarf: was noch einzuplanen ist */
 export interface Requirement {
@@ -203,6 +205,7 @@ export interface Requirement {
   lon?: number;
   priority?: string;
   ticketId?: string;
+  project?: InProject;
   createdOn: string;
 }
 
@@ -240,6 +243,7 @@ export interface Booking {
   lat?: number;
   lon?: number;
   ticketId?: string;
+  project?: InProject;
 }
 /** Servicetour: Tabellen modus_tour und modus_tourstopp, gemeinsam mit der Besuchsbericht-App */
 export interface TourHead {
@@ -274,3 +278,40 @@ export interface Tour extends TourHead { start?: Place; optimized: boolean; url?
 export interface BookingStatus { id: string; name: string; phase: number; /** Status der Serviceaktivität; fehlt bei Status für Arbeitsaufträge */ service?: number }
 
 export interface Me { id: string; name: string }
+
+/** Projekt hinter einem Arbeitsauftrag oder einer Serviceaktivität, `task` ist die Bezeichnung der Tätigkeit */
+export interface InProject { id: string; task: string }
+export interface Project {
+  id: string;
+  number: string;
+  name: string;
+  account?: Ref;
+  lead?: Ref;
+  /** JJJJ-MM-TT, beide Tage eingeschlossen */
+  start?: string;
+  end?: string;
+  /** bleibt für ein Projekt immer gleich */
+  color: string;
+}
+export interface ProjectInput { name: string; account?: Ref; lead?: Ref; start: string; end: string }
+/** Termin einer Tätigkeit im Projekt */
+export interface TaskBooking { id: string; resourceId: string; resource: string; start: string; end: string; travel?: number; phase: number }
+/** Tätigkeit eines Projekts: ein Arbeitsauftrag oder eine Serviceaktivität */
+export interface ProjectTask {
+  id: string;
+  projectId: string;
+  title: string;
+  number?: string;
+  statusName: string;
+  /** erledigt, es ist nichts mehr einzuplanen */
+  done: boolean;
+  /** geschätzter Aufwand in Minuten über alle Personen */
+  effort: number;
+  from?: string;
+  to?: string;
+  /** Bedarf für weitere Termine, `duration` ist der gesamte Aufwand */
+  requirement: Requirement;
+  bookings: TaskBooking[];
+}
+/** Ein Termin einer Serie */
+export interface SeriesSlot { resourceId: string; start: Date; end: Date }

@@ -155,6 +155,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "m365_salesprojekts": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "m365_salesprojektid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "mc_cl_items": {
     "tableId": "",
     "version": "",

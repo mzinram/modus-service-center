@@ -31,7 +31,7 @@ export const SERVICE_STATUS: Record<number, { state: number; phase: number }> = 
   1: { state: 0, phase: PHASE.scheduled }, 2: { state: 0, phase: PHASE.scheduled }, 3: { state: 3, phase: PHASE.scheduled }, 4: { state: 3, phase: PHASE.scheduled },
   6: { state: 3, phase: PHASE.inProgress }, 7: { state: 3, phase: PHASE.inProgress }, 8: { state: 1, phase: PHASE.completed }, 9: { state: 2, phase: PHASE.canceled }, 10: { state: 2, phase: PHASE.canceled },
 };
-export const SERVICE = { requested: 1, reserved: 4, canceled: 9 } as const;
+export const SERVICE = { requested: 1, reserved: 4, running: 6, canceled: 9 } as const;
 /** msdyn_worklocation am Bedarf: vor Ort beim Kunden oder ortsunabhängig */
 export const WORK_PLACE = { onSite: 690970000, anywhere: 690970002 } as const;
 /** Abgesagter Bedarf (msdyn_requirementstatus.msdyn_status) */

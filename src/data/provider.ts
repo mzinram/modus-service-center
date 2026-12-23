@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, Project, ProjectInput, ProjectTask, SeriesSlot,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -88,6 +88,15 @@ export interface DataProvider {
   createServiceActivity(a: NewServiceActivity): Promise<string>;
   /** Sagt eine noch nicht eingeplante Serviceaktivität ab */
   cancelServiceActivity(id: string): Promise<void>;
+
+  /** Aktive Projekte */
+  projects(): Promise<Project[]>;
+  /** Legt ein Projekt an oder ändert es und liefert seine ID */
+  saveProject(p: ProjectInput, id?: string): Promise<string>;
+  /** Arbeitsaufträge und Serviceaktivitäten aller aktiven Projekte mit ihren Terminen, abgesagte nicht */
+  projectTasks(): Promise<ProjectTask[]>;
+  /** Bucht viele Termine zu einem Bedarf nacheinander und meldet nach jedem den Stand */
+  bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void): Promise<void>;
 
   resources(): Promise<Resource[]>;
   bookingStatuses(): Promise<BookingStatus[]>;

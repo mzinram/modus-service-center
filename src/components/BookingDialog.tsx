@@ -5,15 +5,15 @@ import { PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime, toLocalInput } from '../format';
 import { KindIcon } from '../board/KindIcon';
 import { WhoOptions } from '../board/WhoOptions';
-import type { Booking, DayTeam, Requirement, Resource } from '../types';
+import type { Booking, DayTeam, Project, Requirement, Resource } from '../types';
 import { Dialog, Field } from '../ui';
 
 interface Props {
-  req?: Requirement; booking?: Booking; date: Date; resources: Resource[]; /** Teams am Tag `date` */ teams?: DayTeam[];
+  req?: Requirement; booking?: Booking; date: Date; resources: Resource[]; /** Teams am Tag `date` */ teams?: DayTeam[]; project?: Project;
   onClose: () => void; onSave: (resourceId: string, start: Date, end: Date, travel?: number) => Promise<void>; onStatus: () => void;
 }
 
-export function BookingDialog({ req, booking, date, resources, teams = [], onClose, onSave, onStatus }: Props) {
+export function BookingDialog({ req, booking, date, resources, teams = [], project, onClose, onSave, onStatus }: Props) {
   const { data, go } = useApp();
   const { busy, run } = useAction();
   const [saving, setSaving] = useState(false);
@@ -50,6 +50,7 @@ export function BookingDialog({ req, booking, date, resources, teams = [], onClo
       {!locked && <button className="btn primary" disabled={saving || busy || wrongDay || !resource || !start || !(minutes > 0)} onClick={save}>{req ? 'Einplanen' : 'Speichern'}</button>}
     </>}>
       {service && <p><span className="tag tag-service"><KindIcon item={item} />Serviceaktivität</span></p>}
+      {project && <p className="pj-title"><i style={{ background: project.color }} />{project.name}: {item.project!.task}</p>}
       <p className="big">{item.account ?? 'Ohne Firma'}</p>
       <p className="muted">{[item.address ?? item.city, booking?.travel && `Fahrzeit ${fmtDuration(booking.travel)}`].filter(Boolean).join(' · ')}{item.ticketId && <> <button className="link" onClick={() => { onClose(); go({ to: 'ticket', id: item.ticketId! }); }}>Ticket öffnen</button></>}</p>
       {req && !plan.error && <section className="suggest" aria-label="Vorschläge">

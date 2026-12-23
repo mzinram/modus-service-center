@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import {
   ArrowClockwiseRegular, EditRegular, PeopleAddRegular, PeopleTeamRegular, ChevronLeftRegular, ChevronRightRegular, MapRegular, PanelLeftContractRegular, PanelLeftExpandRegular, PersonSupportRegular, SearchRegular, WrenchRegular, ZoomInRegular, ZoomOutRegular,
 } from '@fluentui/react-icons';
 import { errorText, useAction, useApp, useLoad } from '../app-context';
 import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime } from '../format';
+import { ProjectBoard, type ProjectMode } from '../board/ProjectBoard';
+import { ProjectDialog, TaskDialog, TaskForm } from '../board/ProjectDialogs';
 import { BatchDialog } from '../board/BatchDialog';
 import { TeamDialog } from '../board/TeamDialog';
 import { KindIcon } from '../board/KindIcon';
 import { addDays, atHour, chain, crewText, dayTeams, itemId, kindOf, spanText, type Kind, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
 import { TourPlanner, type Draft } from '../board/TourPlanner';
 import { TourWeek } from '../board/TourWeek';
-import type { Absence, Booking, DayTeam, Requirement, Resource } from '../types';
+import type { Absence, Booking, DayTeam, Project, Requirement, Resource } from '../types';
 import { Empty, Failed, Loading } from '../ui';
 import { BookingDialog } from '../components/BookingDialog';
 
@@ -19,8 +21,8 @@ import { BookingDialog } from '../components/BookingDialog';
 type Hours = readonly [number, number];
 const WORKDAY: Hours = [BOARD.startHour, BOARD.endHour];
 const FULLDAY: Hours = [0, 24];
-type View = 'day' | 'week' | 'map' | 'tours';
-const VIEWS: [View, string][] = [['day', 'Tag'], ['week', 'Woche'], ['map', 'Karte'], ['tours', 'Touren']];
+type View = 'day' | 'week' | 'projects' | 'map' | 'tours';
+const VIEWS: [View, string][] = [['day', 'Tag'], ['week', 'Woche'], ['projects', 'Projekte'], ['map', 'Karte'], ['tours', 'Touren']];
 const KINDS: [Kind | 'all', string, ReactNode][] = [['all', 'Beides', null], ['order', 'Arbeitsaufträge', <WrenchRegular className="kind-icon order" />], ['service', 'Serviceaktivitäten', <PersonSupportRegular className="kind-icon service" />]];
 const SORTS: Record<string, [string, (a: Requirement, b: Requirement) => number]> = {
   new: ['Neueste zuerst', (a, b) => b.createdOn.localeCompare(a.createdOn)],
@@ -35,10 +37,23 @@ const endFor = (start: Date, minutes: number) => new Date(Math.min(start.getTime
 type Item = { req: Requirement; booking?: undefined } | { booking: Booking; req?: undefined };
 type Drag = Item & { /** angehakte Aufträge, die zusammen gezogen werden */ batch?: Requirement[]; /** Zeile, in der das Ziehen begann */ cell?: string; mode: 'move' | 'resize'; x: number; y: number; /** Minuten zwischen Buchungsbeginn und Griffpunkt */ grab: number; active?: boolean; target?: { resourceId: string; start: Date; end: Date } };
 
-export function Board({ focus }: { focus?: string }) {
+/** Zeiträume der Projektansicht in Monaten */
+const MONTHS = [1, 3, 6, 12];
+/** Projekte für Farbe und Namen an den Terminen */
+const Projects = createContext<Project[]>([]);
+
+export function Board({ focus: wanted }: { focus?: string }) {
   const { data, notify, refresh } = useApp();
   const { busy, run } = useAction();
   const [view, setView] = useState<View>('day');
+  const [months, setMonths] = useState(3);
+  const [mode, setMode] = useState<ProjectMode>('projects');
+  const [projectEdit, setProjectEdit] = useState<{ project?: Project }>();
+  const [taskNew, setTaskNew] = useState<Project>();
+  const [taskOpen, setTaskOpen] = useState<{ id: string; plan?: boolean }>();
+  // Aus der Projektansicht geöffneter Termin; ein gezielter Aufruf von außen geht vor
+  const [mark, setMark] = useState<string>();
+  const focus = mark ?? wanted;
   const [date, setDate] = useState(() => startOfDay(new Date()));
   const [q, setQ] = useState('');
   const [rq, setRq] = useState('');
@@ -55,16 +70,17 @@ export function Board({ focus }: { focus?: string }) {
   const [draft, setDraft] = useState<Draft>({ ctx: '' });
   const [kind, setKind] = useState<Kind | 'all'>('all');
   // Wer gezielt zu einem Auftrag oder einer Serviceaktivität kommt, soll sie auch sehen
-  const [seen, setSeen] = useState(focus);
-  if (seen !== focus) { setSeen(focus); setKind('all'); }
+  const [seen, setSeen] = useState(wanted);
+  if (seen !== wanted) { setSeen(wanted); setMark(undefined); setKind('all'); }
   const [picked, setPicked] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
   const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; day?: Date; preset: string[] }>();
   const moved = useRef(false);
 
   const single = view === 'day' || view === 'map';
-  const from = single ? date : monday(date);
-  const days = Array.from({ length: single ? 1 : 7 }, (_, i) => addDays(from, i));
+  const byProject = view === 'projects';
+  const from = single ? date : byProject ? new Date(date.getFullYear(), date.getMonth(), 1) : monday(date);
+  const days = Array.from({ length: single ? 1 : byProject ? Math.round((new Date(from.getFullYear(), from.getMonth() + months, 1).getTime() - from.getTime()) / 86400_000) : 7 }, (_, i) => addDays(from, i));
   const range = `${from.toISOString()}|${addDays(from, days.length).toISOString()}`;
 
   const res = useLoad(() => data.resources(), 'resources');
@@ -72,17 +88,20 @@ export function Board({ focus }: { focus?: string }) {
   const off = useLoad(() => data.absences(from.toISOString(), addDays(from, days.length).toISOString()), `off-${range}`);
   const groups = useLoad(() => data.memberships(from.toISOString(), addDays(from, days.length).toISOString()), `g-${range}`, true);
   const reqs = useLoad(() => data.requirements(), 'requirements', true);
-  const jump = useLoad(() => (focus ? data.bookingDate(focus) : Promise.resolve(undefined)), focus ?? '-');
+  const projects = useLoad(() => data.projects(), 'projects', true);
+  const tasks = useLoad(() => (byProject ? data.projectTasks() : Promise.resolve(undefined)), `tasks-${byProject}`, true);
+  const jump = useLoad(() => (wanted ? data.bookingDate(wanted) : Promise.resolve(undefined)), wanted ?? '-');
   const [jumped, setJumped] = useState<string>();
-  if (jump.data && focus && jumped !== focus) { setJumped(focus); setView('day'); setDate(startOfDay(new Date(jump.data))); }
+  if (jump.data && wanted && jumped !== wanted) { setJumped(wanted); setView('day'); setDate(startOfDay(new Date(jump.data))); }
 
+  const projectOf = (x: Pick<Booking, 'project'>) => projects.data?.find((p) => p.id === x.project?.id);
   const hasBooking = (r: Resource) => !!books.data?.some((b) => b.resourceId === r.id);
   // Der gesuchte Auftrag bleibt sichtbar, auch wenn der Filter seine Ressource ausblendet
   const isFocus = (r: Resource) => !!focus && !!books.data?.some((b) => b.resourceId === r.id && itemId(b) === focus);
   const kinds = [...new Set(res.data?.filter((r) => !r.person).map((r) => r.kind).filter((k): k is string => !!k))];
   const shownRes = res.data?.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) && (!show || isFocus(r) || (show === 'person' ? r.person && !r.external : show === 'people' ? r.person : show === 'external' ? r.external : show === 'booked' ? hasBooking(r) : show === 'free' ? !hasBooking(r) : r.kind === show))) ?? [];
   const openReqs = reqs.data?.filter((r) => kind === 'all' || kindOf(r) === kind);
-  const shownReqs = openReqs?.filter((r) => `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(rq.toLowerCase()))
+  const shownReqs = openReqs?.filter((r) => `${r.name} ${r.account} ${r.city} ${r.project ? `${r.project.task} ${projectOf(r)?.name}` : ''}`.toLowerCase().includes(rq.toLowerCase()))
     .sort((a, b) => Number(itemId(b) === focus) - Number(itemId(a) === focus) || SORTS[sort][1](a, b));
 
   const teamsOn = (d: Date) => dayTeams(groups.data ?? [], d);
@@ -217,27 +236,33 @@ export function Board({ focus }: { focus?: string }) {
   const open = (item: Item) => { if (!moved.current) setEdit(item); };
 
   const planTour = (resourceId: string | undefined, id?: string, day?: Date) => { setDriver(resourceId); setTourId(id); if (id) setDraft({ ctx: '' }); if (day) setDate(startOfDay(day)); setView('map'); };
-  const step = single ? 1 : 7;
+  const turn = (dir: number) => setDate(byProject ? new Date(from.getFullYear(), from.getMonth() + dir * (months > 3 ? 3 : 1), 1) : addDays(date, dir * (single ? 1 : 7)));
+  const task = byProject ? tasks.data?.find((t) => t.id === taskOpen?.id) : undefined, taskProject = projects.data?.find((p) => p.id === task?.projectId);
+  const openDay = (day: Date, item?: string) => { setTaskOpen(undefined); setMark(item); setKind('all'); setDate(startOfDay(day)); setView('day'); };
+  const monthText = (d: Date) => d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   const title = single
     ? date.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
-    : `${fmtDate(days[0])} bis ${fmtDate(days[6])}`;
+    : byProject ? (months === 1 ? monthText(from) : `${monthText(from)} bis ${monthText(days[days.length - 1])}`) : `${fmtDate(days[0])} bis ${fmtDate(days[6])}`;
 
-  return (
+  return (<Projects.Provider value={projects.data ?? []}>
     <section id="board" className={`band board${drag?.active ? ' is-dragging' : ''}`} aria-labelledby="board-h">
       <header className="band-head">
         <h2 id="board-h">Plantafel</h2>
         <div className="date-nav">
-          <button className="icon-btn" onClick={() => setDate(addDays(date, -step))} aria-label="Zurück"><ChevronLeftRegular /></button>
+          <button className="icon-btn" onClick={() => turn(-1)} aria-label="Zurück"><ChevronLeftRegular /></button>
           <button className="btn" onClick={() => setDate(startOfDay(new Date()))}>Heute</button>
-          <button className="icon-btn" onClick={() => setDate(addDays(date, step))} aria-label="Weiter"><ChevronRightRegular /></button>
+          <button className="icon-btn" onClick={() => turn(1)} aria-label="Weiter"><ChevronRightRegular /></button>
           <input type="date" aria-label="Datum wählen" value={isoDay(date)} onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T00:00`))} />
           <strong>{title}</strong>
         </div>
         <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>
         <button className="icon-btn" onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
         {view !== 'tours' && <div className="board-tools">
-          <div className="tabs kind-switch" role="group" aria-label="Was die Plantafel zeigt">{KINDS.map(([k, name, icon]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{icon}{name}</button>)}</div>
-          {(view === 'day' || view === 'week') && <select className="push" aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="people">Interne und externe Personen</option><option value="external">Nur Externe</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
+          {byProject ? <>
+            <div className="tabs kind-switch" role="group" aria-label="Projekte ordnen">{([['projects', 'Nach Projekt'], ['people', 'Nach Person']] as const).map(([m, name]) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{name}</button>)}</div>
+            <div className="tabs kind-switch push" role="group" aria-label="Zeitraum">{MONTHS.map((m) => <button key={m} aria-pressed={months === m} onClick={() => setMonths(m)}>{m === 1 ? '1 Monat' : `${m} Monate`}</button>)}</div>
+          </> : <div className="tabs kind-switch" role="group" aria-label="Was die Plantafel zeigt">{KINDS.map(([k, name, icon]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{icon}{name}</button>)}</div>}
+          {(view === 'day' || view === 'week' || (byProject && mode === 'people')) && <select className={byProject ? undefined : 'push'} aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="people">Interne und externe Personen</option><option value="external">Nur Externe</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
           {view === 'day' && <>
             <label className="check"><input type="checkbox" checked={hours === FULLDAY} onChange={(e) => setHours(e.target.checked ? FULLDAY : WORKDAY)} />24 Std.</label>
             <button className="icon-btn" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)} aria-label="Zeitachse verkleinern"><ZoomOutRegular /></button>
@@ -247,6 +272,12 @@ export function Board({ focus }: { focus?: string }) {
 
       {view === 'map' && <TourPlanner date={date} resources={res.data ?? []} bookings={books.data} reqs={openReqs} absences={off.data ?? []} error={res.error ?? books.error ?? reqs.error} retry={() => { res.reload(); books.reload(); reqs.reload(); }}
         resourceId={driver} onResource={setDriver} tourId={tourId} onTour={setTourId} draft={draft} setDraft={setDraft} openItem={setEdit} focus={focus} />}
+      {byProject && <ProjectBoard from={from} to={addDays(from, days.length)} months={months} mode={mode} projects={projects.data} tasks={tasks.data} bookings={books.data} absences={off.data ?? []} resources={mode === 'people' ? shownRes : res.data ?? []}
+        error={projects.error ?? tasks.error ?? books.error ?? res.error} retry={() => { projects.reload(); tasks.reload(); books.reload(); res.reload(); }}
+        onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={(d) => setDate(startOfDay(d))} />}
+      {projectEdit && <ProjectDialog project={projectEdit.project} onClose={() => setProjectEdit(undefined)} />}
+      {taskNew && <TaskForm project={taskNew} onClose={() => setTaskNew(undefined)} onCreated={(id, plan) => { setTaskNew(undefined); if (plan) setTaskOpen({ id, plan }); }} />}
+      {task && taskProject && <TaskDialog key={task.id} project={taskProject} task={task} plan={taskOpen?.plan} resources={res.data ?? []} onClose={() => setTaskOpen(undefined)} onDay={openDay} />}
       {view === 'tours' && <TourWeek days={days} onOpen={(t) => planTour(t.resource?.id, t.id, new Date(`${t.date}T00:00`))} onPlan={(d) => planTour(undefined, undefined, d)} />}
       {(view === 'day' || view === 'week') && <div className={`board-body${pane ? '' : ' no-pane'}`}>
         {!pane && <button className="pane-open" onClick={() => setPane(true)} aria-label="Einzuplanende Aufträge einblenden"><PanelLeftExpandRegular /><span>Einzuplanen {openReqs?.length ?? ''}</span></button>}
@@ -259,7 +290,8 @@ export function Board({ focus }: { focus?: string }) {
           {shownReqs?.length === 0 && <Empty title="Nichts einzuplanen">{rq ? 'Kein Bedarf passt zur Suche.' : kind === 'service' ? 'Serviceaktivitäten legst du im Ticket an.' : 'Neue Arbeitsaufträge erscheinen hier.'}</Empty>}
           <div className="req-list">{shownReqs?.map((r) => (
             <div key={r.id} className={`req-item${picked.includes(r.id) ? ' picked' : ''}`}><button className={`req kind-${kindOf(r)}${itemId(r) === focus ? ' focus' : ''}`} onPointerDown={(e) => begin(e, { req: r })} onClick={() => open({ req: r })}>
-              <span className="line"><strong><KindIcon item={r} />{r.name}</strong>{!r.service && <span>{fmtDuration(r.duration)}</span>}</span>
+              <span className="line"><strong><KindIcon item={r} />{r.project?.task ?? r.name}</strong>{!r.service && <span>{fmtDuration(r.duration)}</span>}</span>
+              {projectOf(r) && <span className="pj-tag"><i style={{ background: projectOf(r)!.color }} />{projectOf(r)!.name}</span>}
               <span>{r.account ?? 'Ohne Firma'}</span>
               <span className="muted">{[r.service && fmtDuration(r.duration), r.city, r.priority, r.from && `ab ${fmtDate(r.from)}`, r.to && `bis ${fmtDate(r.to)}`].filter(Boolean).join(' · ')}</span>
             </button><input type="checkbox" aria-label={`${r.name} auswählen`} title="Für gemeinsames Einplanen auswählen" checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></div>
@@ -301,9 +333,9 @@ export function Board({ focus }: { focus?: string }) {
       </div>}
       {batch && batchReqs.length > 0 && <BatchDialog date={date} reqs={batchReqs} resources={res.data ?? []} teams={teams} plan={plan} onSave={(who, start) => saveBatch(batchReqs, who, start)} onClose={() => setBatch(false)} />}
       {teamEdit && <TeamDialog date={teamEdit.day ?? date} period={view === 'week' ? 'week' : 'day'} people={res.data?.filter((r) => r.person) ?? []} team={teamEdit.team} preset={teamEdit.preset} onClose={() => setTeamEdit(undefined)} />}
-      {edit && <BookingDialog key={edit.req?.id ?? edit.booking!.id} req={edit.req} booking={edit.booking} date={date} resources={res.data ?? []} teams={edit.req && teams} onClose={() => setEdit(undefined)}
+      {edit && <BookingDialog key={edit.req?.id ?? edit.booking!.id} req={edit.req} booking={edit.booking} date={date} resources={res.data ?? []} teams={edit.req && teams} project={projectOf(edit.req ?? edit.booking)} onClose={() => setEdit(undefined)}
         onSave={async (resourceId, s, e, travel) => { if (await save(edit, resourceId, s, e, travel)) setEdit(undefined); }} onStatus={() => { setEdit(undefined); }} />}
-    </section>
+    </section></Projects.Provider>
   );
 }
 
@@ -327,6 +359,8 @@ function ResCell({ r, bookings, days, onTour, onJoin }: { r: Resource; bookings:
   );
 }
 const phaseClass = (b: Booking) => `kind-${kindOf(b)} ${b.phase === PHASE.completed ? 'done' : b.phase === PHASE.scheduled ? 'planned' : 'running'}`;
+const useProjectOf = () => { const all = useContext(Projects); return (b: Booking) => (b.project ? all.find((p) => p.id === b.project!.id) : undefined); };
+const projectLine = (p?: Project) => (p ? `Projekt ${p.name}\n` : '');
 const kindName = (b: Booking) => ({ order: 'Arbeitsauftrag ', service: 'Serviceaktivität ' })[kindOf(b)!] ?? '';
 
 function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTour, onJoin, head }: RowProps & { date: Date; hours: Hours; onTour?: () => void; onJoin?: (id: string) => void; head?: ReactNode }) {
@@ -342,7 +376,7 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
     const left = pos(start);
     return { b, lane, left, width: pos(end) - left, travel: b.travel ? ((pos(start + b.travel * MIN) - left) / (pos(end) - left || 1)) * 100 : 0 };
   });
-  const n = Math.max(lanes.length, 1);
+  const n = Math.max(lanes.length, 1), projectOf = useProjectOf();
   const target = drag?.target?.resourceId === r.id ? drag.target : undefined;
   const now = new Date();
   return (
@@ -354,9 +388,9 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
         {placed.map(({ b, lane, left, width, travel }) => (
           <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`}
             style={{ left: `${left}%`, width: `max(${width}%, 22px)`, top: 5 + lane * 46, borderLeftColor: r.color }}
-            title={`${kindName(b)}${b.name}, ${fmtTime(b.start)} bis ${fmtTime(b.end)} Uhr, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.travel ? `\nAnfahrt ${fmtDuration(b.travel)}` : ''}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
+            title={`${projectLine(projectOf(b))}${kindName(b)}${b.name}, ${fmtTime(b.start)} bis ${fmtTime(b.end)} Uhr, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.travel ? `\nAnfahrt ${fmtDuration(b.travel)}` : ''}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
             onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
-            {travel > 0 && <i className="travel" style={{ width: `${travel}%` }} />}<strong>{!!b.mates?.length && <PeopleTeamRegular aria-label="Teamtermin" />}<KindIcon item={b} />{b.name}</strong><span>{b.account ?? b.statusName}</span>
+            {travel > 0 && <i className="travel" style={{ width: `${travel}%` }} />}<strong>{!!b.mates?.length && <PeopleTeamRegular aria-label="Teamtermin" />}<KindIcon item={b} />{b.project?.task ?? b.name}</strong><span>{projectOf(b)?.name ?? b.account ?? b.statusName}</span>{projectOf(b) && <i className="pj-stripe" style={{ background: projectOf(b)!.color }} />}
             {movable(b) && <i className="resize" onPointerDown={(e) => begin(e, { booking: b }, 'resize')} />}
           </button>
         ))}
@@ -386,11 +420,12 @@ function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn, onJ
 }
 
 function WeekBookings({ day, color, bookings, drag, begin, open, focus }: Omit<RowProps, 'r' | 'off'> & { day: Date; color: string }) {
+  const projectOf = useProjectOf();
   return bookings.filter((b) => new Date(b.start) < addDays(day, 1) && new Date(b.end) > day).map((b) => (
     <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`} style={{ borderLeftColor: color }}
-      title={`${kindName(b)}${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
+      title={`${projectLine(projectOf(b))}${kindName(b)}${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
       onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
-      <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><KindIcon item={b} /><span>{b.name}</span>
+      <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><KindIcon item={b} /><span>{b.project?.task ?? b.name}</span>{projectOf(b) && <i className="pj-stripe" style={{ background: projectOf(b)!.color }} />}
     </button>
   ));
 }
