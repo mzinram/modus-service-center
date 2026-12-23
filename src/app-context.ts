@@ -8,7 +8,8 @@ export interface TicketFilter { scope?: TicketScope; status?: number; customer?:
 export type Route =
   | { to: 'start' | 'inbox' | 'orders' }
   | { to: 'tickets'; filter?: TicketFilter }
-  | { to: 'board'; /** Arbeitsauftrag oder Serviceaktivität, die gezeigt werden soll */ itemId?: string }
+  | { to: 'board'; /** Arbeitsauftrag oder Serviceaktivität, die gezeigt werden soll */ itemId?: string; /** Tag, an dem sich die Plantafel öffnet */ day?: string }
+  | { to: 'projects' }
   | { to: 'ticket'; id: string };
 
 export interface AppContextValue {

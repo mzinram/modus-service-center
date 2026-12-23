@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AddRegular, ArrowLeftRegular, CalendarLtrRegular } from '@fluentui/react-icons';
+import { AddRegular, ArrowLeftRegular, CalendarLtrRegular, GanttChartRegular } from '@fluentui/react-icons';
 import { AppContext, errorText, type AppContextValue, type Route } from './app-context';
 import { APP_NAME } from './config';
 import { loadProvider } from './data';
@@ -15,7 +15,7 @@ import { Orders } from './sections/Orders';
 import { Board } from './sections/Board';
 import { TicketView } from './TicketView';
 
-const TITLE = { start: 'Start', inbox: 'Eingang', tickets: 'Tickets', orders: 'Aufträge', board: 'Plantafel', ticket: 'Ticket' };
+const TITLE = { start: 'Start', inbox: 'Eingang', tickets: 'Tickets', orders: 'Aufträge', board: 'Plantafel', projects: 'Projekte', ticket: 'Ticket' };
 const keyOf = (r: Route) => (r.to === 'ticket' ? `ticket-${r.id}` : r.to);
 
 export default function App() {
@@ -59,7 +59,8 @@ export default function App() {
           <button className="brand" onClick={() => go({ to: 'start' })} aria-label="Zum Start"><img src="./modus-logo.svg" alt="" width={40} height={40} /><strong>{APP_NAME}</strong></button>
           {path.length > 1 && <button className="btn ghosty" onClick={back} aria-label={`Zurück zu ${TITLE[path[path.length - 2].to]}`}><ArrowLeftRegular />{TITLE[path[path.length - 2].to]}</button>}
           <RunningChip hideFor={top.to === 'ticket' ? top.id : undefined} />
-          {top.to === 'start' && <button className="btn ghosty push to-board" aria-label="Plantafel" onClick={() => go({ to: 'board' })}><CalendarLtrRegular /><span>Plantafel</span></button>}
+          {top.to === 'start' && <button className="btn ghosty push to-board" aria-label="Projekte" onClick={() => go({ to: 'projects' })}><GanttChartRegular /><span>Projekte</span></button>}
+          {top.to === 'start' && <button className="btn ghosty to-board" aria-label="Plantafel" onClick={() => go({ to: 'board' })}><CalendarLtrRegular /><span>Plantafel</span></button>}
           <button className="btn accent push" onClick={() => setCreate(true)}><AddRegular />Neues Ticket</button>
           <span title={ctx.me.name}><Avatar name={ctx.me.name} /></span>
         </header>
@@ -69,7 +70,8 @@ export default function App() {
             {r.to === 'inbox' && <Inbox />}
             {r.to === 'tickets' && <Tickets filter={r.filter} />}
             {r.to === 'orders' && <Orders />}
-            {r.to === 'board' && <Board focus={r.itemId} />}
+            {r.to === 'board' && <Board focus={r.itemId} day={r.day} />}
+            {r.to === 'projects' && <Board byProject />}
             {r.to === 'ticket' && <TicketView id={r.id} />}
           </Screen>))}</main>
       </div>

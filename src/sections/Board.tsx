@@ -24,7 +24,8 @@ type Hours = readonly [number, number];
 const WORKDAY: Hours = [BOARD.startHour, BOARD.endHour];
 const FULLDAY: Hours = [0, 24];
 type View = 'day' | 'week' | 'projects' | 'map' | 'tours';
-const VIEWS: [View, string][] = [['day', 'Tag'], ['week', 'Woche'], ['projects', 'Projekte'], ['map', 'Karte'], ['tours', 'Touren']];
+/** „Projekte“ ist eine eigene Ansicht vom Start aus und kein Reiter der Plantafel */
+const VIEWS: [View, string][] = [['day', 'Tag'], ['week', 'Woche'], ['map', 'Karte'], ['tours', 'Touren']];
 const KINDS: [Kind | 'all', string, ReactNode][] = [['all', 'Beides', null], ['order', 'Arbeitsaufträge', <WrenchRegular className="kind-icon order" />], ['service', 'Serviceaktivitäten', <PersonSupportRegular className="kind-icon service" />]];
 const SORTS: Record<string, [string, (a: Requirement, b: Requirement) => number]> = {
   new: ['Neueste zuerst', (a, b) => b.createdOn.localeCompare(a.createdOn)],
@@ -44,10 +45,10 @@ const MONTHS = [1, 3, 6, 12];
 /** Projekte für Farbe und Namen an den Terminen */
 const Projects = createContext<Project[]>([]);
 
-export function Board({ focus: wanted }: { focus?: string }) {
-  const { data, notify, refresh } = useApp();
+export function Board({ focus, day, byProject = false }: { focus?: string; day?: string; /** nur die Projekte zeigen */ byProject?: boolean }) {
+  const { data, go, notify, refresh } = useApp();
   const { busy, run } = useAction();
-  const [view, setView] = useState<View>('day');
+  const [view, setView] = useState<View>(byProject ? 'projects' : 'day');
   const [months, setMonths] = useState(3);
   const [mode, setMode] = useState<ProjectMode>('projects');
   const [projectEdit, setProjectEdit] = useState<{ project?: Project }>();
@@ -55,10 +56,7 @@ export function Board({ focus: wanted }: { focus?: string }) {
   const [taskOpen, setTaskOpen] = useState<{ id: string; plan?: boolean }>();
   // Verschieben im Projekt, das noch bestätigt werden muss
   const [shifting, setShifting] = useState<{ plan: ShiftPlan; tasks: ProjectTask[] }>();
-  // Aus der Projektansicht geöffneter Termin; ein gezielter Aufruf von außen geht vor
-  const [mark, setMark] = useState<string>();
-  const focus = mark ?? wanted;
-  const [date, setDate] = useState(() => startOfDay(new Date()));
+  const [date, setDate] = useState(() => startOfDay(day ? new Date(day) : new Date()));
   const [q, setQ] = useState('');
   const [rq, setRq] = useState('');
   const [drag, setDrag] = useState<Drag>();
@@ -74,15 +72,14 @@ export function Board({ focus: wanted }: { focus?: string }) {
   const [draft, setDraft] = useState<Draft>({ ctx: '' });
   const [kind, setKind] = useState<Kind | 'all'>('all');
   // Wer gezielt zu einem Auftrag oder einer Serviceaktivität kommt, soll sie auch sehen
-  const [seen, setSeen] = useState(wanted);
-  if (seen !== wanted) { setSeen(wanted); setMark(undefined); setKind('all'); }
+  const [seen, setSeen] = useState(focus);
+  if (seen !== focus) { setSeen(focus); setKind('all'); }
   const [picked, setPicked] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
   const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; day?: Date; preset: string[] }>();
   const moved = useRef(false);
 
   const single = view === 'day' || view === 'map';
-  const byProject = view === 'projects';
   const from = single ? date : byProject ? new Date(date.getFullYear(), date.getMonth(), 1) : monday(date);
   const days = Array.from({ length: single ? 1 : byProject ? Math.round((new Date(from.getFullYear(), from.getMonth() + months, 1).getTime() - from.getTime()) / 86400_000) : 7 }, (_, i) => addDays(from, i));
   const range = `${from.toISOString()}|${addDays(from, days.length).toISOString()}`;
@@ -94,9 +91,9 @@ export function Board({ focus: wanted }: { focus?: string }) {
   const reqs = useLoad(() => data.requirements(), 'requirements', true);
   const projects = useLoad(() => data.projects(), 'projects', true);
   const tasks = useLoad(() => (byProject ? data.projectTasks() : Promise.resolve(undefined)), `tasks-${byProject}`, true);
-  const jump = useLoad(() => (wanted ? data.bookingDate(wanted) : Promise.resolve(undefined)), wanted ?? '-');
+  const jump = useLoad(() => (focus && !day ? data.bookingDate(focus) : Promise.resolve(undefined)), focus ?? '-');
   const [jumped, setJumped] = useState<string>();
-  if (jump.data && wanted && jumped !== wanted) { setJumped(wanted); setView('day'); setDate(startOfDay(new Date(jump.data))); }
+  if (jump.data && focus && jumped !== focus) { setJumped(focus); setView('day'); setDate(startOfDay(new Date(jump.data))); }
 
   const projectOf = (x: Pick<Booking, 'project'>) => projects.data?.find((p) => p.id === x.project?.id);
   const hasBooking = (r: Resource) => !!books.data?.some((b) => b.resourceId === r.id);
@@ -266,16 +263,16 @@ export function Board({ focus: wanted }: { focus?: string }) {
   const planTour = (resourceId: string | undefined, id?: string, day?: Date) => { setDriver(resourceId); setTourId(id); if (id) setDraft({ ctx: '' }); if (day) setDate(startOfDay(day)); setView('map'); };
   const turn = (dir: number) => setDate(byProject ? new Date(from.getFullYear(), from.getMonth() + dir * (months > 3 ? 3 : 1), 1) : addDays(date, dir * (single ? 1 : 7)));
   const task = byProject ? tasks.data?.find((t) => t.id === taskOpen?.id) : undefined, taskProject = projects.data?.find((p) => p.id === task?.projectId);
-  const openDay = (day: Date, item?: string) => { setTaskOpen(undefined); setMark(item); setKind('all'); setDate(startOfDay(day)); setView('day'); };
+  const openDay = (day: Date, item?: string) => { setTaskOpen(undefined); go({ to: 'board', itemId: item, day: day.toISOString() }); };
   const monthText = (d: Date) => d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   const title = single
     ? date.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
     : byProject ? (months === 1 ? monthText(from) : `${monthText(from)} bis ${monthText(days[days.length - 1])}`) : `${fmtDate(days[0])} bis ${fmtDate(days[6])}`;
 
   return (<Projects.Provider value={projects.data ?? []}>
-    <section id="board" className={`band board${drag?.active ? ' is-dragging' : ''}`} aria-labelledby="board-h">
+    <section id={byProject ? 'projects' : 'board'} className={`band board${drag?.active ? ' is-dragging' : ''}`} aria-labelledby={byProject ? 'projects-h' : 'board-h'}>
       <header className="band-head">
-        <h2 id="board-h">Plantafel</h2>
+        <h2 id={byProject ? 'projects-h' : 'board-h'}>{byProject ? 'Projekte' : 'Plantafel'}</h2>
         <div className="date-nav">
           <button className="icon-btn" onClick={() => turn(-1)} aria-label="Zurück"><ChevronLeftRegular /></button>
           <button className="btn" onClick={() => setDate(startOfDay(new Date()))}>Heute</button>
@@ -283,8 +280,8 @@ export function Board({ focus: wanted }: { focus?: string }) {
           <input type="date" aria-label="Datum wählen" value={isoDay(date)} onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T00:00`))} />
           <strong>{title}</strong>
         </div>
-        <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>
-        <button className="icon-btn" onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
+        {!byProject && <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>}
+        <button className={`icon-btn${byProject ? ' push' : ''}`} onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
         {view !== 'tours' && <div className="board-tools">
           {byProject ? <>
             <div className="tabs kind-switch" role="group" aria-label="Projekte ordnen">{([['projects', 'Nach Projekt'], ['people', 'Nach Person']] as const).map(([m, name]) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{name}</button>)}</div>

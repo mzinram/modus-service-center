@@ -456,3 +456,5 @@ dialog .sla { min-height: 28px; } .sla-meter { position: relative; height: 8px; 
 .pj-prev { margin-left: 8px; color: var(--ink-2); } .pj-prev svg { vertical-align: -2px; margin-right: 3px; } .pj-prev.wrong, .pj-wrong { color: var(--red); font-weight: 600; }
 .pj-links { display: grid; gap: 6px; } .pj-shift li > i { flex: none; width: 8px; align-self: stretch; border-radius: 4px; } .pj-shift s { color: var(--ink-2); } .pj-shift small svg { margin: 0 6px; vertical-align: -2px; } .pj-shift em { font-style: normal; font-size: 14px; color: var(--ink-2); text-align: right; }
 @media (max-width: 700px) { .pj-links-svg { left: 210px; width: calc(100% - 210px); } }
+.pj-block .pj-who { z-index: 2; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+@media (max-width: 700px) { .topbar .to-board span { display: none; } }
