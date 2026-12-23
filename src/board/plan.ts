@@ -127,6 +127,8 @@ export const crewText = (t: DayTeam) => t.members.map((m) => m.person.name).join
 export type Kind = 'order' | 'service';
 type Item = Pick<Booking, 'workOrder' | 'service'>;
 export const kindOf = (x: Item): Kind | undefined => (x.service ? 'service' : x.workOrder ? 'order' : undefined);
+/** Sprechender Name eines Einsatzes; die Auftragsnummer nur, wenn es nichts Besseres gibt */
+export const itemTitle = (x: { name: string; title?: string; project?: { task: string } }) => x.project?.task ?? x.title ?? x.name;
 export const itemId = (x: Item) => (x.service ?? x.workOrder)?.id;
 
 // ---------- Projekte ----------

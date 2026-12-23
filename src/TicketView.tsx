@@ -5,7 +5,7 @@ import {
 } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from './app-context';
 import { CASE_TYPE, ORIGIN, WO } from './config';
-import { fmtDateTime, fmtRelative, fromLocalInput } from './format';
+import { fmtDateTime, fmtRelative, fromLocalInput, orderTitle } from './format';
 import type { ActivityKind, Asset, Ticket, TicketPatch, TimelineItem } from './types';
 import { Avatar, Dialog, DueTag, Empty, Failed, Loading, Priority, StatusTag } from './ui';
 import { AgentPanel } from './agent/AgentPanel';
@@ -100,7 +100,7 @@ export function TicketView({ id }: { id: string }) {
           {wos.data?.length === 0 && <Empty title="Noch kein Arbeitsauftrag zu diesem Ticket" />}
           <ul className="order-rows">{wos.data?.map((w) => (
             <li key={w.id}>
-              <span><strong>{w.summary ?? w.type ?? w.number}</strong><small>{[w.number, w.summary && w.type].filter(Boolean).join(' · ')}</small></span>
+              <span><strong>{orderTitle(w) ?? w.type ?? w.number}</strong><small>{[w.number, orderTitle(w) && w.type].filter(Boolean).join(' · ')}</small></span>
               <span className="tag tag-blue">{w.statusName}</span>
               {w.systemStatus !== WO.posted && w.systemStatus !== WO.canceled && <button className="btn small" onClick={() => go({ to: 'board', itemId: w.id })}><CalendarLtrRegular />{w.systemStatus === WO.unscheduled ? 'Einplanen' : 'In der Plantafel'}</button>}
             </li>))}</ul>

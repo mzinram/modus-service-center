@@ -82,6 +82,8 @@ export interface DataProvider {
   openWorkOrders(): Promise<WorkOrder[]>;
   createWorkOrder(w: NewWorkOrder): Promise<WorkOrder>;
   linkWorkOrder(id: string, ticketId: string): Promise<void>;
+  /** Bezeichnung und Beschreibung, so wie sie auch die Technik in MODUS Service sieht */
+  setOrderText(id: string, title: string, text: string): Promise<void>;
 
   serviceTypes(): Promise<ServiceType[]>;
   serviceActivities(ticketId: string): Promise<ServiceActivity[]>;

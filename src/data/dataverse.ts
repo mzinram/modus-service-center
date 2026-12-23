@@ -3,7 +3,7 @@ import type { IContext } from '@microsoft/power-apps/app';
 import { getClient, type IOperationResult } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
 import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
-import { groupBy, minutesBetween } from '../format';
+import { groupBy, minutesBetween, orderTitle } from '../format';
 import type {
   Deletion, DeleteTarget, Project, ProjectInput, ProjectTask, TaskLink, TaskMove, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
@@ -65,26 +65,27 @@ const toTicket = (r: Row): Ticket => ({
 
 const WO_COLS = [
   'msdyn_workorderid', 'msdyn_name', 'msdyn_workordersummary', 'msdyn_systemstatus', '_msdyn_workordertype_value', '_msdyn_serviceaccount_value',
-  '_msdyn_customerasset_value', '_msdyn_servicerequest_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
+  '_msdyn_customerasset_value', '_msdyn_servicerequest_value', '_msdyn_primaryincidenttype_value', 'createdon', 'msdyn_timefrompromised', 'msdyn_timetopromised',
 ];
 /** Datum ohne Uhrzeit als JJJJ-MM-TT in Ortszeit */
 const dayOf = (v: unknown) => { const t = s(v); if (!t || t.length === 10) return t; const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const toWorkOrder = (r: Row): WorkOrder => ({
-  id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), systemStatus: n(r.msdyn_systemstatus) ?? 0,
+  id: String(r.msdyn_workorderid), number: s(r.msdyn_name) ?? '–', summary: toText(s(r.msdyn_workordersummary)), incident: lookup(r, 'msdyn_primaryincidenttype')?.name, systemStatus: n(r.msdyn_systemstatus) ?? 0,
   statusName: label(r, 'msdyn_systemstatus') ?? '–', type: lookup(r, 'msdyn_workordertype')?.name, account: lookup(r, 'msdyn_serviceaccount'),
   asset: lookup(r, 'msdyn_customerasset'), ticket: lookup(r, 'msdyn_servicerequest'), createdOn: String(r.createdon), windowStart: s(r.msdyn_timefrompromised), windowEnd: s(r.msdyn_timetopromised),
 });
 
 /** Ort und Kunde eines Arbeitsauftrags für Tafel und Karte */
-const PLACE_COLS = 'msdyn_workorderid,msdyn_name,msdyn_address1,msdyn_postalcode,msdyn_city,msdyn_latitude,msdyn_longitude,_msdyn_serviceaccount_value,_msdyn_servicerequest_value,_modus_projektid_value,msdyn_workordersummary';
-/** Bezeichnung der Tätigkeit: erste Zeile der Kurzbeschreibung, sonst die Auftragsnummer */
-const taskName = (wo: Row) => toText(s(wo.msdyn_workordersummary))?.trim().split('\n')[0] || String(wo.msdyn_name);
+const PLACE_COLS = 'msdyn_workorderid,msdyn_name,msdyn_address1,msdyn_postalcode,msdyn_city,msdyn_latitude,msdyn_longitude,_msdyn_serviceaccount_value,_msdyn_servicerequest_value,_modus_projektid_value,_msdyn_primaryincidenttype_value,msdyn_workordersummary';
+const titleOf = (wo: Row) => orderTitle({ summary: toText(s(wo.msdyn_workordersummary)), incident: lookup(wo, 'msdyn_primaryincidenttype')?.name });
+/** Bezeichnung der Tätigkeit, sonst die Auftragsnummer */
+const taskName = (wo: Row) => titleOf(wo) || String(wo.msdyn_name);
 const place = (wo: Row) => {
   const account = lookup(wo, 'msdyn_serviceaccount');
   // 0/0 steht in alten Datensätzen für „nicht geocodiert“
   const known = !!n(wo.msdyn_latitude) && !!n(wo.msdyn_longitude);
   return {
-    account: account?.name, accountId: account?.id, city: s(wo.msdyn_city), ticketId: s(wo._msdyn_servicerequest_value),
+    title: titleOf(wo), account: account?.name, accountId: account?.id, city: s(wo.msdyn_city), ticketId: s(wo._msdyn_servicerequest_value),
     project: wo._modus_projektid_value ? { id: String(wo._modus_projektid_value), task: taskName(wo) } : undefined,
     address: [s(wo.msdyn_address1), [s(wo.msdyn_postalcode), s(wo.msdyn_city)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || undefined,
     lat: known ? n(wo.msdyn_latitude) : undefined, lon: known ? n(wo.msdyn_longitude) : undefined,
@@ -570,6 +571,7 @@ export class DataverseProvider implements DataProvider {
     const f = ['statecode eq 0', ...[WO.completed, WO.posted, WO.canceled].map((x) => `msdyn_systemstatus ne ${x}`)];
     return (await list('msdyn_workorders', { select: WO_COLS, filter: f.join(' and '), orderBy: ['createdon desc'], top: 200 })).map(toWorkOrder);
   }
+  async setOrderText(id: string, title: string, text: string) { await update('msdyn_workorders', id, { msdyn_workordersummary: [title.trim(), text.trim()].filter(Boolean).join('\n') }); }
   async createWorkOrder(w: NewWorkOrder) {
     const a = await get('accounts', w.account.id, {
       select: ['address1_name', 'address1_line1', 'address1_line2', 'address1_line3', 'address1_city', 'address1_postalcode', 'address1_stateorprovince', 'address1_country',

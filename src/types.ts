@@ -146,7 +146,10 @@ export interface AssetHistory { tickets: { id: string; number: string; title: st
 export interface WorkOrder {
   id: string;
   number: string;
+  /** erste Zeile Bezeichnung, danach Beschreibung */
   summary?: string;
+  /** Vorfalltyp */
+  incident?: string;
   systemStatus: number;
   statusName: string;
   type?: string;
@@ -199,6 +202,8 @@ export interface Requirement {
   /** genau eines von beiden: Arbeitsauftrag oder Serviceaktivität */
   workOrder?: Ref;
   service?: Ref;
+  /** Bezeichnung des Arbeitsauftrags, `name` ist die Nummer */
+  title?: string;
   account?: string;
   accountId?: string;
   city?: string;
@@ -238,6 +243,8 @@ export interface Booking {
   mates?: { id: string; resourceId: string; name: string; phase: number }[];
   /** Fahrzeit in Minuten; sie liegt am Anfang der Buchung */
   travel?: number;
+  /** Bezeichnung des Arbeitsauftrags, `name` ist die Nummer */
+  title?: string;
   account?: string;
   accountId?: string;
   city?: string;

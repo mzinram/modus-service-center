@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowSwapRegular, AttachRegular, BoxToolboxRegular, ChevronRightRegular, DismissRegular } from '@fluentui/react-icons';
 import { useApp, useDebounced, useLoad } from '../app-context';
-import { fmtDate } from '../format';
+import { fmtDate, orderTitle } from '../format';
 import type { Asset, Ref } from '../types';
 import { Dialog, Empty, Failed, Loading } from '../ui';
 
@@ -69,7 +69,7 @@ function AssetDialog({ id, onClose, inDialog }: { id: string; onClose: () => voi
         <h3>Tickets ({h.data.tickets.length})</h3>
         {h.data.tickets.length ? <ul className="rows">{h.data.tickets.map((t) => <li key={t.id}>{inDialog ? <span>{t.number} · {t.title}</span> : <button type="button" className="link" onClick={() => { onClose(); go({ to: 'ticket', id: t.id }); }}>{t.number} · {t.title}</button>}<span className="muted">{t.status}, {fmtDate(t.date)}</span></li>)}</ul> : <p className="muted">Keine Tickets</p>}
         <h3>Arbeitsaufträge ({h.data.workOrders.length})</h3>
-        {h.data.workOrders.length ? <ul className="rows">{h.data.workOrders.map((w) => <li key={w.id}><span>{w.number} · {w.summary ?? w.type}</span><span className="muted">{w.statusName}, {fmtDate(w.createdOn)}</span></li>)}</ul> : <p className="muted">Keine Arbeitsaufträge</p>}
+        {h.data.workOrders.length ? <ul className="rows">{h.data.workOrders.map((w) => <li key={w.id}><span>{w.number} · {orderTitle(w) ?? w.type}</span><span className="muted">{w.statusName}, {fmtDate(w.createdOn)}</span></li>)}</ul> : <p className="muted">Keine Arbeitsaufträge</p>}
       </>}
     </Dialog>
   );

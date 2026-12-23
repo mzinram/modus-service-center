@@ -8,12 +8,12 @@ import { fmtDate, fmtDuration, fmtTime } from '../format';
 import type { Absence, Booking, Requirement, Resource, Tour } from '../types';
 import { Dialog, Empty, Failed, Field, Loading } from '../ui';
 import { airKm, bestOrder, roadMinutes } from './geo';
-import { atHour, freeFrom, isoDay, itemId, kindOf, located, MIN, movable, spanOf, timetable, type Slot } from './plan';
+import { atHour, freeFrom, isoDay, itemId, kindOf, located, MIN, movable, spanOf, timetable, type Slot, itemTitle } from './plan';
 import { PlanMap, type Line, type Pin } from './PlanMap';
 import { KindIcon } from './KindIcon';
 import { navigationUrl, useRoute } from './route';
 
-type Stop = { key: string; req?: Requirement; booking?: Booking; name: string; account?: string; city?: string; lat: number; lon: number; minutes: number };
+type Stop = { title: string; key: string; req?: Requirement; booking?: Booking; name: string; account?: string; city?: string; lat: number; lon: number; minutes: number };
 /** Serviceaktivitäten haben am Tour-Stopp kein eigenes Feld, bis zur Buchung erkennt sie der Name */
 const stopName = (x: { name: string; account?: string }) => (x.account ? `${x.name} ${x.account}` : x.name);
 const km = (v: number) => `${v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })} km`;
@@ -59,12 +59,12 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
     const id = key.slice(2);
     if (key.startsWith('r:')) {
       const r = reqs?.find((x) => x.id === id);
-      return r && located(r) ? { key, req: r, name: r.name, account: r.account, city: r.city, lat: r.lat, lon: r.lon, minutes: r.duration } : undefined;
+      return r && located(r) ? { key, req: r, name: r.name, title: itemTitle(r), account: r.account, city: r.city, lat: r.lat, lon: r.lon, minutes: r.duration } : undefined;
     }
     const b = own.find((x) => x.id === id);
     if (!b || !located(b)) return undefined;
     const s = spanOf(b);
-    return { key, booking: b, name: b.name, account: b.account, city: b.city, lat: b.lat, lon: b.lon, minutes: Math.max(5, (s.end - s.start) / MIN - (b.travel ?? 0)) };
+    return { key, booking: b, name: b.name, title: itemTitle(b), account: b.account, city: b.city, lat: b.lat, lon: b.lon, minutes: Math.max(5, (s.end - s.start) / MIN - (b.travel ?? 0)) };
   };
   const isFixed = (s: Stop) => !!s.booking && !movable(s.booking);
   const known = [...new Set(wanted)].map(toStop).filter((s): s is Stop => !!s);
@@ -103,7 +103,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
 
   // ---------- Offene Aufträge ----------
   const anchor = stops.at(-1) ?? home;
-  const list = (reqs ?? []).filter((r) => !keys.includes(`r:${r.id}`) && `${r.name} ${r.account} ${r.city}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = (reqs ?? []).filter((r) => !keys.includes(`r:${r.id}`) && `${r.name} ${itemTitle(r)} ${r.account} ${r.city}`.toLowerCase().includes(q.trim().toLowerCase()))
     .map((r) => ({ r, far: anchor && located(r) ? airKm(anchor, r) : undefined }))
     .sort((a, b) => Number(itemId(b.r) === focus) - Number(itemId(a.r) === focus) || (resource ? (a.far ?? 1e6) - (b.far ?? 1e6) : 0));
   /** Nimmt der Reihe nach den nächstgelegenen Auftrag, solange er vor Feierabend fertig wird. */
@@ -171,7 +171,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
   };
 
   // ---------- Karte ----------
-  const title = (x: Requirement | Booking) => `${x.name} ${x.account ?? ''}`;
+  const title = (x: Requirement | Booking) => `${itemTitle(x)} ${x.account ?? ''}`;
   const pins: Pin[] = [];
   const lines: Line[] = [];
   if (home && resource) pins.push({ id: 'home', ...home, home: true, color: resource.color, title: `Start: ${home.label}` });
@@ -223,7 +223,7 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
                     <button className="stop-main" onClick={() => openItem(s.req ? { req: s.req } : { booking: s.booking! })}>
                       <strong>{s.account ?? s.name}</strong>
                       <span>{clock(slot.arrive)} bis {clock(slot.end)} Uhr{moved && ` (bisher ${fmtTime(s.booking!.start)})`}</span>
-                      <small>{[s.name, s.city, legs[i] && `${Math.round(legs[i].minutes)} Min. Anfahrt`, isFixed(s) ? s.booking!.statusName : s.req && 'noch nicht gebucht', stopStatus(saved, s)].filter(Boolean).join(' · ')}</small>
+                      <small>{[s.title, s.city, legs[i] && `${Math.round(legs[i].minutes)} Min. Anfahrt`, isFixed(s) ? s.booking!.statusName : s.req && 'noch nicht gebucht', stopStatus(saved, s)].filter(Boolean).join(' · ')}</small>
                       {outside(s, slot) && <small className="late"><WarningRegular />außerhalb der zugesagten Zeit</small>}
                     </button>
                     {!isFixed(s) && <span className="stop-actions">
@@ -254,9 +254,9 @@ export function TourPlanner({ date, resources, bookings, reqs, absences, error, 
           {reqs && !list.length && <Empty title="Nichts einzuplanen" />}
           {list.map(({ r, far }) => (
             <button key={r.id} className={`req kind-${kindOf(r)}${itemId(r) === focus ? ' focus' : ''}`} disabled={!!resource && !located(r)} onClick={() => (resource ? toggle(`r:${r.id}`) : openItem({ req: r }))}>
-              <span className="line"><strong><KindIcon item={r} />{r.name}</strong><span>{fmtDuration(r.duration)}</span></span>
+              <span className="line"><strong><KindIcon item={r} />{itemTitle(r)}</strong><span>{fmtDuration(r.duration)}</span></span>
               <span>{r.account ?? 'Ohne Firma'}</span>
-              <span className="muted">{[r.city, r.priority, r.to && `bis ${fmtDate(r.to)}`, !located(r) ? 'ohne Koordinaten' : resource && far != null && `${km(far)} entfernt`].filter(Boolean).join(' · ')}</span>
+              <span className="muted">{[itemTitle(r) !== r.name && r.name, r.city, r.priority, r.to && `bis ${fmtDate(r.to)}`, !located(r) ? 'ohne Koordinaten' : resource && far != null && `${km(far)} entfernt`].filter(Boolean).join(' · ')}</span>
             </button>))}
         </section>
       </aside>

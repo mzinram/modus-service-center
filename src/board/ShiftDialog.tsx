@@ -6,7 +6,7 @@ import type { Project, ProjectTask, TaskMove } from '../types';
 import { Dialog, Failed } from '../ui';
 import { applied, begins, behind, ends, tooEarly, type ShiftPlan } from './depend';
 import { KindIcon } from './KindIcon';
-import { addDays, overlaps, startOfDay } from './plan';
+import { addDays, overlaps, startOfDay, itemTitle } from './plan';
 
 const dayText = (d: Date | number) => `${new Date(d).toLocaleDateString('de-DE', { weekday: 'short' })} ${fmtDate(new Date(d))}`;
 const range = (a: Date | number, b: Date | number) => (fmtDate(new Date(a)) === fmtDate(new Date(b)) ? dayText(a) : `${dayText(a)} bis ${dayText(b)}`);
@@ -24,7 +24,7 @@ export function ShiftDialog({ plan, tasks, projects, onClose }: { plan: ShiftPla
     if (!count) return { hits: [], away: [] };
     const [bookings, absences] = await Promise.all([data.bookings(from.toISOString(), to.toISOString()), data.absences(from.toISOString(), to.toISOString())]);
     const moved = plan.moves.flatMap((m) => m.moves.map((x) => ({ id: x.booking.id, resourceId: x.booking.resourceId, who: x.booking.resource, name: m.task.title, start: x.start.toISOString(), end: x.end.toISOString() }))), ids = new Set(moved.map((m) => m.id));
-    const found = overlaps([...moved, ...bookings.filter((b) => !ids.has(b.id)).map((b) => ({ id: b.id, resourceId: b.resourceId, who: '', name: b.project?.task ?? b.name, start: b.start, end: b.end }))]);
+    const found = overlaps([...moved, ...bookings.filter((b) => !ids.has(b.id)).map((b) => ({ id: b.id, resourceId: b.resourceId, who: '', name: itemTitle(b), start: b.start, end: b.end }))]);
     return {
       hits: moved.flatMap((m) => { const by = found.get(m.id); return by ? [{ ...m, by: by.map((x) => x.name).join(', ') }] : []; }),
       away: moved.flatMap((m) => { const a = absences.find((x) => x.resourceId === m.resourceId && Date.parse(x.start) < Date.parse(m.end) && Date.parse(x.end) > Date.parse(m.start)); return a ? [{ ...m, by: a.name }] : []; }),

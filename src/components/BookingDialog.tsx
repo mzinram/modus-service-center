@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAction, useApp, useLoad } from '../app-context';
-import { addDays, itemId, spanText, startOfDay, suggest } from '../board/plan';
+import { addDays, itemId, spanText, startOfDay, suggest, itemTitle } from '../board/plan';
 import { PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime, toLocalInput } from '../format';
 import { waitingFor } from '../board/depend';
@@ -48,7 +48,7 @@ export function BookingDialog({ req, booking, date, resources, teams = [], proje
   const save = async () => { setSaving(true); const s = new Date(start); await onSave(resource, s, new Date(s.getTime() + minutes * 60000), travel); setSaving(false); };
 
   return (
-    <Dialog title={req ? `${item.name} einplanen` : service ? item.name : `Buchung ${item.name}`} onClose={onClose} footer={<>
+    <Dialog title={req ? `${itemTitle(item)} einplanen` : itemTitle(item)} onClose={onClose} footer={<>
       {booking && !locked && <button className="btn push-left" disabled={busy} onClick={undo}>{service ? 'Termin zurücknehmen' : 'Buchung stornieren'}</button>}
       <button className="btn" onClick={onClose}>{locked ? 'Schließen' : 'Abbrechen'}</button>
       {!locked && <button className="btn primary" disabled={saving || busy || wrongDay || !resource || !start || !(minutes > 0)} onClick={save}>{req ? 'Einplanen' : 'Speichern'}</button>}
@@ -56,7 +56,7 @@ export function BookingDialog({ req, booking, date, resources, teams = [], proje
       {service && <p><span className="tag tag-service"><KindIcon item={item} />Serviceaktivität</span></p>}
       {project && <p className="pj-title"><i style={{ background: project.color }} />{project.name}: {item.project!.task}</p>}
       <p className="big">{item.account ?? 'Ohne Firma'}</p>
-      <p className="muted">{[item.address ?? item.city, booking?.travel && `Fahrzeit ${fmtDuration(booking.travel)}`].filter(Boolean).join(' · ')}{item.ticketId && <> <button className="link" onClick={() => { onClose(); go({ to: 'ticket', id: item.ticketId! }); }}>Ticket öffnen</button></>}</p>
+      <p className="muted">{[!service && itemTitle(item) !== item.name && `Arbeitsauftrag ${item.name}`, item.address ?? item.city, booking?.travel && `Fahrzeit ${fmtDuration(booking.travel)}`].filter(Boolean).join(' · ')}{item.ticketId && <> <button className="link" onClick={() => { onClose(); go({ to: 'ticket', id: item.ticketId! }); }}>Ticket öffnen</button></>}</p>
       {req && !plan.error && <section className="suggest" aria-label="Vorschläge">
         <h3>Vorschläge</h3>
         {plan.loading && <p className="muted small-text">Freie Termine werden gesucht …</p>}

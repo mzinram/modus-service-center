@@ -7,7 +7,7 @@ import { Empty, Failed, Loading } from '../ui';
 import { applied, before, begins, behind, ends, shift, tooEarly, workdays, type ShiftPlan } from './depend';
 import { KindIcon } from './KindIcon';
 import { Links, type LinkLine } from './Links';
-import { addDays, hoursText, itemId, kindOf, overlaps, parseDay, runsOf, sameDay, spanOf, startOfDay, workOf, type Run } from './plan';
+import { addDays, hoursText, itemId, kindOf, overlaps, parseDay, runsOf, sameDay, spanOf, startOfDay, workOf, type Run, itemTitle } from './plan';
 
 export type ProjectMode = 'projects' | 'people';
 interface Props {
@@ -79,7 +79,7 @@ export function ProjectBoard({ attach, sliding, part, days, from, to, months, mo
   const box = (a: Date, b: Date): CSSProperties => ({ left: `${pos(a)}%`, width: `${pos(b) - pos(a)}%` });
   const seen = (a: Date, b: Date) => a < to && b > from;
   const clashes = overlaps(bookings ?? []);
-  const nameOf = (b: Booking) => b.project?.task ?? b.name;
+  const nameOf = itemTitle;
   const color = (id?: string) => projects?.find((p) => p.id === id)?.color ?? '#5e7198';
 
   const heads = Array.from({ length: months + 2 }, (_, i) => new Date(from.getFullYear(), from.getMonth() + i, 1)).filter((d) => d < to), all = Array.from({ length: days + (part ? 1 : 0) }, (_, i) => addDays(from, i));

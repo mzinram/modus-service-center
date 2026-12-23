@@ -1,5 +1,5 @@
 import { ACTIVE_STATUS, PHASE, PHASE_LABEL, SERVICE_STATUS, STATUS } from '../config';
-import { minutesBetween } from '../format';
+import { minutesBetween, orderTitle } from '../format';
 import { SLA_STATUS } from '../sla';
 import type { Deletion, DeleteTarget } from '../types';
 import type {
@@ -343,6 +343,12 @@ export class DemoProvider implements DataProvider {
   async workOrders(id: string) { return copy(this.wos.filter((w) => w.ticket?.id === id)); }
   async openWorkOrders() { return copy(this.wos); }
   async linkWorkOrder(id: string, ticketId: string) { this.wos.find((w) => w.id === id)!.ticket = ref(ticketId, this.t(ticketId).title); }
+  async setOrderText(id: string, title: string, text: string) {
+    this.wos.find((w) => w.id === id)!.summary = [title.trim(), text.trim()].filter(Boolean).join('\n');
+    const task = this.taskList.find((t) => t.id === id);
+    if (task) task.title = title.trim();
+    for (const x of [...this.books, ...this.reqs]) if (x.project && x.workOrder?.id === id) x.project.task = title.trim();
+  }
   async createWorkOrder(n: NewWorkOrder) {
     // Damit sich die Fehleranzeige ohne Umgebung prüfen lässt
     if (n.summary === 'Fehler') throw new Error('Der Umsatzsteuercode ist erforderlich.');
@@ -370,9 +376,10 @@ export class DemoProvider implements DataProvider {
 
   async resources() { return this.res; }
   async bookingStatuses(): Promise<BookingStatus[]> { return [...Object.entries(PHASE_LABEL).map(([k, name], i) => ({ id: `p${i}`, name, phase: Number(k) })), ...[[4, 'Reserviert'], [6, 'In Bearbeitung'], [8, 'Abgeschlossen'], [9, 'Abgesagt']].map(([k, name]) => ({ id: `s${k}`, name: String(name), phase: SERVICE_STATUS[Number(k)].phase, service: Number(k) }))]; }
-  async bookings(f: string, t: string) { return copy(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
+  private titled<T extends { workOrder?: Ref }>(rows: T[]) { return copy(rows.map((x) => { const w = this.wos.find((y) => y.id === x.workOrder?.id); return { ...x, title: w && orderTitle(w) }; })); }
+  async bookings(f: string, t: string) { return this.titled(this.books.filter((b) => b.start < t && b.end > f && b.phase !== PHASE.canceled)); }
   async bookingDate(id: string) { return this.books.find((b) => [b.workOrder?.id, b.service?.id].includes(id) && b.phase !== PHASE.canceled)?.start; }
-  async requirements() { return copy(this.reqs); }
+  async requirements() { return this.titled(this.reqs); }
   private groups: Membership[] = [{ id: 'g0', teamId: 'c9', teamName: 'Servicefahrzeug 1', crew: false, person: { id: 't4', name: 'Servicefahrzeug 1' }, leader: false, start: at(-30, 0), end: at(300, 0) }];
   private crews: string[] = [];
   async memberships(f: string, t: string) { return copy(this.groups.filter((g) => g.start < t && g.end > f)); }

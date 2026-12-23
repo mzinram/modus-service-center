@@ -12,7 +12,7 @@ import { before, ends, shift, workdays, type ShiftPlan } from './depend';
 import { DependTab, OrderAlert } from './DependTab';
 import { KindIcon } from './KindIcon';
 import { TaskAsset } from './TaskAsset';
-import { addDays, gaps, hoursText, isoDay, MIN, overlaps, parseDay, runsOf, series, spanOf, startOfDay, workOf, type Kind, type SeriesPlan, type Span } from './plan';
+import { addDays, gaps, hoursText, isoDay, MIN, overlaps, parseDay, runsOf, series, spanOf, startOfDay, workOf, type Kind, type SeriesPlan, type Span, itemTitle } from './plan';
 
 export function ProjectDialog({ project, tasks, onClose }: { project?: Project; /** Tätigkeiten des Projekts */ tasks: ProjectTask[]; onClose: () => void }) {
   const { data, notify } = useApp();
@@ -147,7 +147,7 @@ function Form({ project, tasks, onClose, onCreated, options, services, asset: in
 const WEEKDAYS: [number, string][] = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [0, 'So']];
 /** Mehr legt die App in einem Durchgang nicht an, weil jeder Termin etwa eine Sekunde braucht */
 const MAX_SLOTS = 250;
-const nameOf = (b: { name?: string } & Partial<Booking>) => b.project?.task ?? b.name ?? '';
+const nameOf = (b: { name?: string } & Partial<Booking>) => itemTitle({ ...b, name: b.name ?? '' });
 const dayText = (d: Date | string) => `${new Date(d).toLocaleDateString('de-DE', { weekday: 'short' })} ${fmtDate(d)}`;
 
 interface TaskProps { project: Project; task: ProjectTask; /** alle Tätigkeiten, für die Abhängigkeiten */ tasks: ProjectTask[]; onShift: (p: ShiftPlan) => void; resources: Resource[]; /** direkt mit dem Einplanen beginnen */ plan?: boolean; onClose: () => void; onDay: (day: Date, itemId?: string) => void }

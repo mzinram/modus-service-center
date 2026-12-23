@@ -37,3 +37,8 @@ export function groupBy<T>(list: T[], key: (x: T) => string) {
   for (const x of list) { const k = key(x); const g = groups.get(k); if (g) g.push(x); else groups.set(k, [x]); }
   return groups;
 }
+
+/** Bezeichnung eines Arbeitsauftrags: erste Zeile der Zusammenfassung, sonst der Vorfalltyp */
+export const orderTitle = (w: { summary?: string; incident?: string }) => w.summary?.trim().split('\n')[0].trim() || w.incident;
+/** Alles nach der ersten Zeile */
+export const orderText = (w: { summary?: string }) => w.summary?.trim().split('\n').slice(1).join('\n').trim() || undefined;
