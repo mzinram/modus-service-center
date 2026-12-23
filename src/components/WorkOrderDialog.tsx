@@ -3,6 +3,7 @@ import { useAction, useApp, useLoad } from '../app-context';
 import { fromLocalInput, toLocalInput } from '../format';
 import type { Asset, Ref, Ticket, WorkOrder, WorkOrderOptions } from '../types';
 import { AssetTile } from './AssetTile';
+import { IncidentTypeField } from './IncidentTypeField';
 import { Dialog, Failed, Field, Loading, Lookup } from '../ui';
 
 interface Props { ticket: Ticket; existing: WorkOrder[]; onClose: () => void; onCreated: () => void }
@@ -50,7 +51,7 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
     if (plan) go({ to: 'board', itemId: w.id });
   }, `Arbeitsauftrag erstellt und dem Ticket ${ticket.number} zugeordnet`);
 
-  const ok = account && type && priceList && summary.trim() && duration > 0 && !range && !busy && !created;
+  const ok = account && type && priceList && summary.trim() && duration > 0 && !range && (!usable || !!incidentId) && !busy && !created;
   return (
     <Dialog title="Arbeitsauftrag erstellen" onClose={onClose} wide footer={<>
       <button className="btn" onClick={onClose}>Abbrechen</button>
@@ -68,10 +69,7 @@ function Form({ ticket, existing, onClose, onCreated, options, account: initial,
         <Field label="Preisliste *">{(id) => <select id={id} value={priceList} onChange={(e) => setPriceId(e.target.value)}>{options.priceLists.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
       </div>
       <div className="row">
-        <Field label="Vorfalltyp" hint={incidentId ? 'Bringt Aufgaben, Produkte und Dauer mit' : undefined}>{(id) => (
-          <select id={id} value={incidentId} onChange={(e) => { setIncidentId(e.target.value); const d = options.incidentTypes.find((x) => x.id === e.target.value)?.duration; if (d) setDuration(d); }}>
-            <option value="">Ohne</option>{options.incidentTypes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>)}</Field>
+        <IncidentTypeField types={options.incidentTypes} value={incidentId} required={usable} hint="Bringt Aufgaben, Produkte und Dauer mit" onChange={(x) => { setIncidentId(x); const d = options.incidentTypes.find((t) => t.id === x)?.duration; if (d) setDuration(d); }} />
         <Field label="Dauer in Minuten *">{(id) => <input id={id} type="number" min={15} step={15} value={duration} disabled={!!options.incidentTypes.find((x) => x.id === incidentId)?.duration} onChange={(e) => setDuration(+e.target.value)} />}</Field>
         <Field label="Priorität">{(id) => <select id={id} value={prioId} onChange={(e) => setPrioId(e.target.value)}><option value="">–</option>{options.priorities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
       </div>

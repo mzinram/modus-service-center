@@ -248,6 +248,11 @@
           "entitySetName": "msdyn_actuals",
           "logicalName": "msdyn_actual",
           "isHidden": false
+        },
+        "anforderungsgruppendesvorfalltyps": {
+          "entitySetName": "msdyn_incidenttype_requirementgroups",
+          "logicalName": "msdyn_incidenttype_requirementgroup",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

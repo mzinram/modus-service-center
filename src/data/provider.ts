@@ -96,6 +96,8 @@ export interface DataProvider {
   saveProject(p: ProjectInput, id?: string): Promise<string>;
   /** Arbeitsaufträge und Serviceaktivitäten aller aktiven Projekte mit ihren Terminen, abgesagte nicht */
   projectTasks(): Promise<ProjectTask[]>;
+  /** Setzt oder entfernt die Kundenanlage einer Tätigkeit, der Aufwand bleibt. Ein Arbeitsauftrag braucht dazu einen Vorfalltyp. */
+  setTaskAsset(task: ProjectTask, asset: Ref | null, incidentType?: Ref): Promise<void>;
   /** `next` beginnt erst, wenn `prev` beendet ist */
   linkTasks(prev: ProjectTask, next: ProjectTask): Promise<void>;
   unlinkTasks(linkId: string): Promise<void>;

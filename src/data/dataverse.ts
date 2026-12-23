@@ -100,7 +100,7 @@ const startPlace = (r: Row) => {
 const travelCols = (start: Date, travel?: number): Row => (travel == null ? {} : { msdyn_estimatedtravelduration: Math.round(travel), msdyn_estimatedarrivaltime: new Date(start.getTime() + travel * 60000).toISOString() });
 
 const timeCols = (name: string, start: Date, end: Date) => ({ name: name.slice(0, 100), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) });
-const SERVICE_COLS = ['activityid', 'subject', 'description', 'location', 'statecode', 'statuscode', 'scheduledstart', 'scheduleddurationminutes', '_serviceid_value', '_regardingobjectid_value', 'createdon'];
+const SERVICE_COLS = ['activityid', 'subject', 'description', 'location', 'statecode', 'statuscode', 'scheduledstart', 'scheduleddurationminutes', '_serviceid_value', '_regardingobjectid_value', '_modus_kundenanlageid_value', 'createdon'];
 /** Kontakte (2) und Firmen (5) sind externe Personen, Benutzer (3) die eigenen */
 const EXTERNAL_TYPES = [2, 5];
 const PERSON_TYPES = [3, ...EXTERNAL_TYPES];
@@ -549,15 +549,16 @@ export class DataverseProvider implements DataProvider {
 
   // ---------- Arbeitsaufträge ----------
   async workOrderOptions(): Promise<WorkOrderOptions> {
-    const [types, inc, prio, lists] = await Promise.all([
+    const [types, inc, prio, lists, groups] = await Promise.all([
       list('msdyn_workordertypes', { select: ['msdyn_workordertypeid', 'msdyn_name', '_msdyn_pricelist_value'], filter: 'statecode eq 0', top: 100 }),
       list('msdyn_incidenttypes', { select: ['msdyn_incidenttypeid', 'msdyn_name', 'msdyn_estimatedduration'], filter: 'statecode eq 0', top: 200 }),
       list('msdyn_priorities', { select: ['msdyn_priorityid', 'msdyn_name'], filter: 'statecode eq 0', top: 50 }),
       list('pricelevels', { select: ['pricelevelid', 'name'], filter: 'statecode eq 0', top: 100 }),
+      list('msdyn_incidenttype_requirementgroups', { select: ['_msdyn_incidenttypeid_value'], filter: 'statecode eq 0', top: 500 }).catch(() => []),
     ]);
     return {
       types: types.map((r) => ({ id: String(r.msdyn_workordertypeid), name: String(r.msdyn_name), priceList: lookup(r, 'msdyn_pricelist') })).sort(byName),
-      incidentTypes: inc.map((r) => ({ id: String(r.msdyn_incidenttypeid), name: String(r.msdyn_name), duration: n(r.msdyn_estimatedduration) })).sort(byName),
+      incidentTypes: inc.map((r) => ({ id: String(r.msdyn_incidenttypeid), name: String(r.msdyn_name), duration: n(r.msdyn_estimatedduration), group: groups.some((g) => g._msdyn_incidenttypeid_value === r.msdyn_incidenttypeid) })).sort(byName),
       priorities: prio.map((r) => ({ id: String(r.msdyn_priorityid), name: String(r.msdyn_name) })).sort(byName),
       priceLists: lists.map((r) => ({ id: String(r.pricelevelid), name: String(r.name) })).sort(byName),
     };
@@ -602,8 +603,8 @@ export class DataverseProvider implements DataProvider {
       msdyn_city: a.address1_city ?? undefined, msdyn_postalcode: a.address1_postalcode ?? undefined, msdyn_stateorprovince: a.address1_stateorprovince ?? undefined,
       msdyn_country: a.address1_country ?? undefined, msdyn_latitude: a.address1_latitude ?? undefined, msdyn_longitude: a.address1_longitude ?? undefined,
     });
-    // Den Bedarf legt Field Service an. Ohne Vorfalltyp übernimmt er die gewünschte Dauer nicht, daher hier nachtragen.
-    if (!w.incidentType) {
+    // Den Bedarf legt Field Service an. Ohne Vorfalltyp übernimmt er die gewünschte Dauer nicht, mit Vorfalltyp nimmt er dessen Dauer. Im Projekt zählt der angegebene Aufwand.
+    if (!w.incidentType || w.projectId) {
       const reqs = await list('msdyn_resourcerequirements', { select: ['msdyn_resourcerequirementid', 'msdyn_duration'], filter: `_msdyn_workorder_value eq ${id}`, top: 5 }).catch(() => []);
       if (reqs.length === 1 && n(reqs[0].msdyn_duration) !== w.duration) {
         await update('msdyn_resourcerequirements', String(reqs[0].msdyn_resourcerequirementid), { msdyn_duration: w.duration }).catch(() => undefined);
@@ -680,6 +681,7 @@ export class DataverseProvider implements DataProvider {
       activityid: id, subject: a.title, description: a.text, location: address || (a.site ? a.site.name : 'Im Haus oder aus der Ferne'), scheduledstart: start.toISOString(), scheduledend: new Date(start.getTime() + a.duration * 60000).toISOString(),
       'serviceid_serviceappointment@odata.bind': bind('services', a.service.id), 'regardingobjectid_incident_serviceappointment@odata.bind': bind('incidents', a.ticketId),
       'regardingobjectid_m365_salesprojekt_serviceappointment@odata.bind': bind('m365_salesprojekts', a.projectId),
+      'modus_KundenanlageId_ServiceAppointment@odata.bind': bind('msdyn_customerassets', a.asset?.id),
       // 11 = Kunde
       serviceappointment_activity_parties: a.customer && [{ participationtypemask: 11, [`partyid_${a.customer.type === 'contact' ? 'contact' : 'account'}@odata.bind`]: bind(a.customer.type === 'contact' ? 'contacts' : 'accounts', a.customer.id) }],
     });
@@ -710,18 +712,18 @@ export class DataverseProvider implements DataProvider {
 
   // ---------- Projekte ----------
   async projects(): Promise<Project[]> {
-    const rows = await list('m365_salesprojekts', { select: ['m365_salesprojektid', 'm365_projektid', 'm365_thema', '_m365_kunde_value', '_m365_projektleiter_value', 'm365_startdatum', 'm365_enddatum', 'statecode'], orderBy: ['createdon asc'], top: 1000 });
+    const rows = await list('m365_salesprojekts', { select: ['m365_salesprojektid', 'm365_projektid', 'm365_thema', '_m365_kunde_value', '_m365_projektleiter_value', '_modus_kundenanlageid_value', 'm365_startdatum', 'm365_enddatum', 'statecode'], orderBy: ['createdon asc'], top: 1000 });
     return rows.map((r, i) => ({
-      id: String(r.m365_salesprojektid), number: s(r.m365_projektid) ?? '–', name: s(r.m365_thema) ?? s(r.m365_projektid) ?? '(ohne Namen)', account: lookup(r, 'm365_kunde'), lead: lookup(r, 'm365_projektleiter'),
+      id: String(r.m365_salesprojektid), number: s(r.m365_projektid) ?? '–', name: s(r.m365_thema) ?? s(r.m365_projektid) ?? '(ohne Namen)', account: lookup(r, 'm365_kunde'), lead: lookup(r, 'm365_projektleiter'), asset: lookup(r, 'modus_kundenanlageid'),
       start: dayOf(r.m365_startdatum), end: dayOf(r.m365_enddatum), color: projectColor(s(r.m365_projektid), i), open: r.statecode === 0,
     })).filter((p) => p.open);
   }
   async saveProject(p: ProjectInput, id?: string) {
     const midnight = (d: string) => new Date(`${d}T00:00`).toISOString();
-    const rec: Row = { m365_thema: p.name, m365_startdatum: midnight(p.start), m365_enddatum: midnight(p.end), 'm365_Kunde@odata.bind': bind('accounts', p.account?.id), 'm365_Projektleiter@odata.bind': bind('systemusers', p.lead?.id) };
+    const rec: Row = { m365_thema: p.name, m365_startdatum: midnight(p.start), m365_enddatum: midnight(p.end), 'm365_Kunde@odata.bind': bind('accounts', p.account?.id), 'm365_Projektleiter@odata.bind': bind('systemusers', p.lead?.id), 'modus_KundenanlageId@odata.bind': bind('msdyn_customerassets', p.asset?.id) };
     if (!id) { const key = crypto.randomUUID(); await create('m365_salesprojekts', { m365_salesprojektid: key, ...rec }); return key; }
     // Leeren heißt null, sonst bliebe die alte Zuordnung stehen
-    await update('m365_salesprojekts', id, { ...rec, 'm365_Kunde@odata.bind': rec['m365_Kunde@odata.bind'] ?? null, 'm365_Projektleiter@odata.bind': rec['m365_Projektleiter@odata.bind'] ?? null });
+    await update('m365_salesprojekts', id, { ...rec, 'm365_Kunde@odata.bind': rec['m365_Kunde@odata.bind'] ?? null, 'm365_Projektleiter@odata.bind': rec['m365_Projektleiter@odata.bind'] ?? null, 'modus_KundenanlageId@odata.bind': rec['modus_KundenanlageId@odata.bind'] ?? null });
     return id;
   }
   async projectTasks(): Promise<ProjectTask[]> {
@@ -729,7 +731,7 @@ export class DataverseProvider implements DataProvider {
     const [links, orders, services] = await Promise.all([
       // Ohne Rechte auf die Tabelle bleibt die Projektansicht nutzbar und weist darauf hin
       list('modus_taetigkeitsabhaengigkeits', { select: ['modus_taetigkeitsabhaengigkeitid', '_modus_vorgaengerid_value', '_modus_nachfolgerid_value'], filter: 'statecode eq 0', orderBy: ['createdon asc'], top: 5000 }).catch(() => undefined),
-      anyOf('_modus_projektid_value', projects, (f) => list('msdyn_workorders', { select: [...PLACE_COLS.split(','), 'msdyn_systemstatus', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'createdon'], filter: `msdyn_systemstatus ne ${WO.canceled} and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
+      anyOf('_modus_projektid_value', projects, (f) => list('msdyn_workorders', { select: [...PLACE_COLS.split(','), '_msdyn_customerasset_value', '_msdyn_primaryincidenttype_value', 'msdyn_systemstatus', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'createdon'], filter: `msdyn_systemstatus ne ${WO.canceled} and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
       anyOf('_regardingobjectid_value', projects, (f) => list('serviceappointments', { select: SERVICE_COLS, filter: `statecode ne 2 and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
     ]);
     const orderIds = orders.map((r) => String(r.msdyn_workorderid)), serviceIds = services.map((r) => String(r.activityid));
@@ -749,20 +751,30 @@ export class DataverseProvider implements DataProvider {
         // Bei mehreren Bedarfen zählt der älteste, wie bei Serviceaktivitäten
         const id = String(r.msdyn_workorderid), req = reqs.get(id)?.[0], number = String(r.msdyn_name), effort = n(req?.msdyn_duration) ?? 0;
         return {
-          id, projectId: String(r._modus_projektid_value), after: after(id), title: taskName(r), number, statusName: label(r, 'msdyn_systemstatus') ?? '–', done: [WO.completed, WO.posted].some((x) => x === r.msdyn_systemstatus), effort, from: s(r.msdyn_timefrompromised), to: s(r.msdyn_timetopromised),
+          id, projectId: String(r._modus_projektid_value), after: after(id), title: taskName(r), number, statusName: label(r, 'msdyn_systemstatus') ?? '–', done: [WO.completed, WO.posted].some((x) => x === r.msdyn_systemstatus), effort, asset: lookup(r, 'msdyn_customerasset'), incidentType: lookup(r, 'msdyn_primaryincidenttype'), from: s(r.msdyn_timefrompromised), to: s(r.msdyn_timetopromised),
           requirement: { id: s(req?.msdyn_resourcerequirementid) ?? '', name: s(req?.msdyn_name) ?? number, duration: effort, workOrder: { id, name: number }, ...place(r), createdOn: String(r.createdon) }, bookings: (live.get(id) ?? []).map(toBooking),
         };
       }),
       ...services.map((r) => {
         const id = String(r.activityid), req = serviceReqs.get(id), title = s(r.subject) ?? '(ohne Betreff)', effort = n(req?.msdyn_duration) || n(r.scheduleddurationminutes) || 60;
         return {
-          id, projectId: lookup(r, 'regardingobjectid')!.id, after: after(id), title, statusName: label(r, 'statuscode') ?? '–', done: r.statecode === 1, effort, from: s(req?.msdyn_timefrompromised), to: s(req?.msdyn_timetopromised),
+          id, projectId: lookup(r, 'regardingobjectid')!.id, after: after(id), title, statusName: label(r, 'statuscode') ?? '–', done: r.statecode === 1, effort, asset: lookup(r, 'modus_kundenanlageid'), from: s(req?.msdyn_timefrompromised), to: s(req?.msdyn_timetopromised),
           requirement: { id, name: title, duration: effort, service: { id, name: title }, ...context(r), lat: n(req?.msdyn_latitude) || undefined, lon: n(req?.msdyn_longitude) || undefined, createdOn: String(r.createdon) }, bookings: (books.get(id) ?? []).map(toBooking),
         };
       }),
     ];
   }
 
+  async setTaskAsset(t: ProjectTask, asset: Ref | null, incidentType?: Ref) {
+    const link = bind('msdyn_customerassets', asset?.id) ?? null;
+    if (!t.number) { await update('serviceappointments', t.id, { 'modus_KundenanlageId_ServiceAppointment@odata.bind': link }); return; }
+    const type = incidentType?.id === t.incidentType?.id ? undefined : incidentType;
+    await update('msdyn_workorders', t.id, { 'msdyn_customerasset@odata.bind': link, ...(type && { 'msdyn_primaryincidenttype@odata.bind': bind('msdyn_incidenttypes', type.id), msdyn_primaryincidentestimatedduration: t.effort }) });
+    if (!type || !t.requirement.id) return;
+    // Ein neuer Vorfalltyp überschreibt den Aufwand im Bedarf mit seiner eigenen Dauer
+    const req = await get('msdyn_resourcerequirements', t.requirement.id, { select: ['msdyn_duration'] });
+    if (n(req.msdyn_duration) !== t.effort) await update('msdyn_resourcerequirements', t.requirement.id, { msdyn_duration: t.effort });
+  }
   async linkTasks(prev: ProjectTask, next: ProjectTask) {
     const [a, b] = await Promise.all([prev, next].map(async (t) => (t.requirement.service ? this.requirementOf(t.requirement) : t.requirement.id)));
     if (!a || !b) throw new Error('Zu einem der Arbeitsaufträge gibt es keinen Bedarf. Lege ihn in Field Service an.');

@@ -158,7 +158,9 @@ export interface WorkOrder {
   windowEnd?: string;
 }
 
-export interface WorkOrderOptions { types: (Ref & { priceList?: Ref })[]; incidentTypes: (Ref & { duration?: number })[]; priorities: Ref[]; priceLists: Ref[] }
+/** `group`: bringt eine Vorlage mit mehreren Bedarfen mit und passt nicht zu einer Projekttätigkeit, die genau einen hat */
+export interface IncidentType extends Ref { duration?: number; group?: boolean }
+export interface WorkOrderOptions { types: (Ref & { priceList?: Ref })[]; incidentTypes: IncidentType[]; priorities: Ref[]; priceLists: Ref[] }
 
 export interface NewWorkOrder {
   /** Ticket oder Projekt, zu dem der Auftrag gehört */
@@ -185,7 +187,7 @@ export interface ServiceActivity {
   start?: string; end?: string; people: string[];
 }
 export interface ServiceType extends Ref { duration?: number }
-export interface NewServiceActivity { /** genau eines von beiden: Ticket oder Projekt */ ticketId?: string; projectId?: string; service: Ref; title: string; text?: string; duration: number; windowStart?: string; windowEnd?: string; /** Kunde des Tickets oder Projekts */ customer?: Ref; /** Firma, bei der gearbeitet wird; ohne sie ist die Aktivität ortsunabhängig */ site?: Ref }
+export interface NewServiceActivity { /** genau eines von beiden: Ticket oder Projekt */ ticketId?: string; projectId?: string; service: Ref; title: string; text?: string; duration: number; windowStart?: string; windowEnd?: string; /** Kunde des Tickets oder Projekts */ customer?: Ref; /** Firma, bei der gearbeitet wird; ohne sie ist die Aktivität ortsunabhängig */ site?: Ref; asset?: Ref }
 
 /** Offener Bedarf: was noch einzuplanen ist */
 export interface Requirement {
@@ -287,13 +289,15 @@ export interface Project {
   name: string;
   account?: Ref;
   lead?: Ref;
+  /** Neue Tätigkeiten übernehmen sie */
+  asset?: Ref;
   /** JJJJ-MM-TT, beide Tage eingeschlossen */
   start?: string;
   end?: string;
   /** bleibt für ein Projekt immer gleich */
   color: string;
 }
-export interface ProjectInput { name: string; account?: Ref; lead?: Ref; start: string; end: string }
+export interface ProjectInput { name: string; account?: Ref; lead?: Ref; asset?: Ref; start: string; end: string }
 /** Termin einer Tätigkeit im Projekt */
 export interface TaskBooking { id: string; resourceId: string; resource: string; start: string; end: string; travel?: number; phase: number }
 /** Tätigkeit eines Projekts: ein Arbeitsauftrag oder eine Serviceaktivität */
@@ -307,6 +311,9 @@ export interface ProjectTask {
   done: boolean;
   /** geschätzter Aufwand in Minuten über alle Personen */
   effort: number;
+  asset?: Ref;
+  /** nur bei Arbeitsaufträgen, mit Anlage immer gesetzt */
+  incidentType?: Ref;
   from?: string;
   to?: string;
   /** Bedarf für weitere Termine, `duration` ist der gesamte Aufwand */

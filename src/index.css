@@ -467,3 +467,4 @@ dialog .sla { min-height: 28px; } .sla-meter { position: relative; height: 8px; 
 .day-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--line-2); }
 .grid-pane { --res: 230px; } .between.week { --col: calc((100% - var(--res)) / 7); } .between .week-cell, .between .day-head { flex: 0 0 var(--col); } .between.week .res-cell + * { margin-left: calc(var(--col) * var(--part) * -1); }
 @media (max-width: 700px) { .grid-pane { --res: 130px; } }
+.task-asset { display: grid; gap: 8px; } .task-asset-save { display: flex; justify-content: flex-end; gap: 8px; }

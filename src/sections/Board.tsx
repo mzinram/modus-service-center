@@ -350,7 +350,7 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
         error={projects.error ?? tasks.error ?? books.error ?? res.error} retry={() => { projects.reload(); tasks.reload(); books.reload(); res.reload(); }}
         onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={goTo} pending={shifting?.plan} onShift={propose} />}
       {shifting && <ShiftDialog plan={shifting.plan} tasks={shifting.tasks} projects={projects.data ?? []} onClose={() => setShifting(undefined)} />}
-      {projectEdit && <ProjectDialog project={projectEdit.project} onClose={() => setProjectEdit(undefined)} />}
+      {projectEdit && <ProjectDialog project={projectEdit.project} tasks={tasks.data?.filter((t) => t.projectId === projectEdit.project?.id) ?? []} onClose={() => setProjectEdit(undefined)} />}
       {taskNew && <TaskForm project={taskNew} tasks={tasks.data?.filter((t) => t.projectId === taskNew.id) ?? []} onClose={() => setTaskNew(undefined)} onCreated={(id, plan) => { setTaskNew(undefined); if (plan) setTaskOpen({ id, plan }); }} />}
       {task && taskProject && <TaskDialog key={task.id} project={taskProject} task={task} tasks={tasks.data ?? []} onShift={propose} plan={taskOpen?.plan} resources={res.data ?? []} onClose={() => setTaskOpen(undefined)} onDay={openDay} />}
       {view === 'tours' && <TourWeek days={days} onOpen={(t) => planTour(t.resource?.id, t.id, new Date(`${t.date}T00:00`))} onPlan={(d) => planTour(undefined, undefined, d)} />}

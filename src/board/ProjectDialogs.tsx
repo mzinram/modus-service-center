@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarLtrRegular, WarningRegular } from '@fluentui/react-icons';
 import { useAction, useApp, useLoad } from '../app-context';
 import { AssetTile } from '../components/AssetTile';
+import { IncidentTypeField } from '../components/IncidentTypeField';
 import { DeleteButton } from '../components/DeleteDialog';
 import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtTime } from '../format';
@@ -10,28 +11,54 @@ import { Dialog, Empty, Failed, Field, Loading, Lookup } from '../ui';
 import { before, ends, shift, workdays, type ShiftPlan } from './depend';
 import { DependTab, OrderAlert } from './DependTab';
 import { KindIcon } from './KindIcon';
+import { TaskAsset } from './TaskAsset';
 import { addDays, gaps, hoursText, isoDay, MIN, overlaps, parseDay, runsOf, series, spanOf, startOfDay, workOf, type Kind, type SeriesPlan, type Span } from './plan';
 
-export function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
-  const { data } = useApp();
+export function ProjectDialog({ project, tasks, onClose }: { project?: Project; /** Tätigkeiten des Projekts */ tasks: ProjectTask[]; onClose: () => void }) {
+  const { data, notify } = useApp();
   const { busy, run } = useAction();
   const [name, setName] = useState(project?.name ?? '');
   const [account, setAccount] = useState(project?.account);
   const [lead, setLead] = useState(project?.lead);
+  const [asset, setAsset] = useState<Ref | undefined>(project?.asset);
+  const [picked, setPicked] = useState<Asset>();
+  const [pass, setPass] = useState(true);
+  const [typeId, setTypeId] = useState('');
   const [start, setStart] = useState(project ? project.start ?? '' : isoDay(new Date()));
   const [end, setEnd] = useState(project ? project.end ?? '' : isoDay(addDays(new Date(), 90)));
   const wrong = !!start && !!end && end < start;
-  const save = async () => { if (await run(() => data.saveProject({ name: name.trim(), account, lead, start, end }, project?.id), project ? 'Projekt gespeichert' : `Projekt „${name.trim()}“ angelegt`)) onClose(); };
+  // Tätigkeiten mit einer eigenen, abweichenden Anlage bleiben, wie sie sind. Bei Aufträgen muss die Anlage zur Servicefirma gehören.
+  const open = picked && picked.id !== project?.asset?.id ? tasks.filter((t) => !t.done && t.asset?.id !== picked.id && (!t.asset || t.asset.id === project?.asset?.id)) : [];
+  const heirs = open.filter((t) => !t.number || t.requirement.accountId === picked?.account?.id);
+  const untyped = pass ? heirs.filter((t) => t.number && !t.incidentType).length : 0;
+  const options = useLoad(() => (untyped ? data.workOrderOptions() : Promise.resolve(undefined)), `project-types-${!!untyped}`);
+  const types = options.data?.incidentTypes.filter((x) => !x.group) ?? [];
+  const save = async () => {
+    const missed: string[] = [];
+    if (!await run(async () => {
+      await data.saveProject({ name: name.trim(), account, lead, asset, start, end }, project?.id);
+      const type = types.find((x) => x.id === typeId);
+      // Das Projekt steht schon. Eine abgelehnte Tätigkeit soll die übrigen nicht aufhalten.
+      if (pass && asset) for (const t of heirs) try { await data.setTaskAsset(t, asset, t.number && !t.incidentType ? type : undefined); } catch (e) { missed.push(`${t.title}: ${e instanceof Error ? e.message : 'Fehler'}`); }
+    }, project ? 'Projekt gespeichert' : `Projekt „${name.trim()}“ angelegt`)) return;
+    if (missed.length) setTimeout(() => notify(`Das Projekt ist gespeichert, aber die Anlage ließ sich nicht überall übernehmen. ${missed.join(' ')}`, 'error'));
+    onClose();
+  };
   return (
     <Dialog title={project ? project.name : 'Neues Projekt'} onClose={onClose} footer={<>
       {project && <DeleteButton target={{ kind: 'project', id: project.id, name: project.name }} disabled={busy} onDeleted={onClose} />}
       <button className="btn" onClick={onClose}>Abbrechen</button>
-      <button className="btn primary" disabled={busy || !name.trim() || !account || !start || !end || wrong} onClick={save}>{project ? 'Speichern' : 'Anlegen'}</button>
+      <button className="btn primary" disabled={busy || !name.trim() || !account || !start || !end || wrong || (untyped > 0 && !typeId)} onClick={save}>{project ? 'Speichern' : 'Anlegen'}</button>
     </>}>
       {project && <p className="muted">Projektnummer {project.number}</p>}
       <Field label="Projektname *">{(id) => <input id={id} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label="Kunde *">{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
       <Field label="Projektleitung">{(id) => <Lookup id={id} value={lead} onChange={setLead} search={async (q) => (await data.searchAssignees(q)).filter((x) => x.type === 'systemuser')} placeholder="Person suchen" />}</Field>
+      <AssetTile inDialog value={asset} customer={account} busy={busy} onChange={(a) => { setAsset(a ? { id: a.id, name: a.name } : undefined); setPicked(a ?? undefined); setTypeId(''); }} />
+      {heirs.length > 0 && <label className="check"><input type="checkbox" checked={pass} onChange={(e) => setPass(e.target.checked)} />{heirs.length === 1 ? 'Auch in die vorhandene Tätigkeit übernehmen' : `Auch in ${heirs.length} vorhandene Tätigkeiten übernehmen`}</label>}
+      {open.length > heirs.length && <p className="muted">{open.length - heirs.length === 1 ? 'Ein Arbeitsauftrag bleibt' : `${open.length - heirs.length} Arbeitsaufträge bleiben`} unverändert, weil die Anlage nicht zur Servicefirma gehört.</p>}
+      {options.error && <Failed text={options.error} retry={options.reload} />}
+      {untyped > 0 && <IncidentTypeField required types={types} value={typeId} onChange={setTypeId} hint={`Gilt für ${untyped === 1 ? 'den Arbeitsauftrag' : `${untyped} Arbeitsaufträge`} ohne Vorfalltyp und bringt Aufgaben und Produkte mit`} />}
       <div className="row">
         <Field label="Start *">{(id) => <input id={id} type="date" value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
         <Field label="Ende *" hint={wrong ? 'Das Ende liegt vor dem Start.' : undefined}>{(id) => <input id={id} type="date" min={start} value={end} onChange={(e) => setEnd(e.target.value)} />}</Field>
@@ -44,11 +71,11 @@ interface FormProps { project: Project; /** Tätigkeiten des Projekts, die vorhe
 /** Neue Tätigkeit: ein Arbeitsauftrag oder eine Serviceaktivität im Projekt */
 export function TaskForm(p: FormProps) {
   const { data } = useApp();
-  const r = useLoad(async () => { const [options, services] = await Promise.all([data.workOrderOptions(), data.serviceTypes()]); return { options, services }; }, 'task-form');
+  const r = useLoad(async () => { const [options, services, asset] = await Promise.all([data.workOrderOptions(), data.serviceTypes(), p.project.asset && data.asset(p.project.asset.id)]); return { options, services, asset }; }, 'task-form');
   if (r.data) return <Form {...p} {...r.data} />;
   return <Dialog title="Neue Tätigkeit" onClose={p.onClose} wide>{r.error ? <Failed text={r.error} retry={r.reload} /> : <Loading rows={5} />}</Dialog>;
 }
-function Form({ project, tasks, onClose, onCreated, options, services }: FormProps & { options: WorkOrderOptions; services: ServiceType[] }) {
+function Form({ project, tasks, onClose, onCreated, options, services, asset: inherited }: FormProps & { options: WorkOrderOptions; services: ServiceType[]; /** Anlage des Projekts als Vorgabe */ asset?: Asset }) {
   const { data } = useApp();
   const { notify } = useApp();
   const { busy, run, error } = useAction();
@@ -59,7 +86,8 @@ function Form({ project, tasks, onClose, onCreated, options, services }: FormPro
   const [from, setFrom] = useState(project.start ?? isoDay(new Date()));
   const [to, setTo] = useState(project.end ?? isoDay(addDays(new Date(), 30)));
   const [account, setAccount] = useState<Ref | undefined>(project.account);
-  const [asset, setAsset] = useState<Asset | null>(null);
+  const [asset, setAsset] = useState<Asset | null>(inherited ?? null);
+  const [incidentId, setIncidentId] = useState('');
   const [typeId, setTypeId] = useState(options.types[0]?.id ?? '');
   const [priceId, setPriceId] = useState<string>();
   const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
@@ -70,13 +98,13 @@ function Form({ project, tasks, onClose, onCreated, options, services }: FormPro
   const wrong = !!from && !!to && to < from;
   // Field Service nimmt nur Anlagen an, die zur Servicefirma gehören
   const usable = !!asset && !!account && asset.account?.id === account.id;
-  const ok = !busy && !!title.trim() && hours > 0 && !!from && !!to && !wrong && !!account && (kind === 'order' ? !!type && !!priceList : !!service);
+  const ok = !busy && !!title.trim() && hours > 0 && !!from && !!to && !wrong && !!account && (kind === 'order' ? !!type && !!priceList && (!usable || !!incidentId) : !!service);
   const save = async (plan: boolean) => {
     let id = '';
     const time = { projectId: project.id, duration: Math.round(hours * 60), windowStart: parseDay(from).toISOString(), windowEnd: new Date(addDays(parseDay(to), 1).getTime() - MIN).toISOString() };
     if (await run(async () => {
-      if (kind === 'order') id = (await data.createWorkOrder({ ...time, account: account!, type: type!, priceList, asset: usable ? { id: asset.id, name: asset.name } : undefined, summary: title.trim(), instructions: text.trim() || undefined })).id;
-      else id = await data.createServiceActivity({ ...time, service: service!, title: title.trim(), text: text.trim() || undefined, customer: account, site: onSite ? account : undefined });
+      if (kind === 'order') id = (await data.createWorkOrder({ ...time, account: account!, type: type!, priceList, asset: usable ? { id: asset.id, name: asset.name } : undefined, incidentType: options.incidentTypes.find((x) => x.id === incidentId), summary: title.trim(), instructions: text.trim() || undefined })).id;
+      else id = await data.createServiceActivity({ ...time, service: service!, title: title.trim(), text: text.trim() || undefined, customer: account, site: onSite ? account : undefined, asset: asset ? { id: asset.id, name: asset.name } : undefined });
       const prev = tasks.find((t) => t.id === prevId);
       // Die Tätigkeit steht schon. Scheitert nur die Abhängigkeit, darf ein neuer Versuch sie nicht noch einmal anlegen.
       if (prev) try { const made = (await data.projectTasks()).find((t) => t.id === id); if (!made) throw new Error('Die neue Tätigkeit ist noch nicht verfügbar.'); await data.linkTasks(prev, made); }
@@ -101,8 +129,9 @@ function Form({ project, tasks, onClose, onCreated, options, services }: FormPro
       </div>
       {tasks.length > 0 && <Field label="Beginnt erst nach" hint="Weitere Vorgänger lassen sich später ergänzen.">{(id) => <select id={id} value={prevId} onChange={(e) => setPrevId(e.target.value)}><option value="">Keine Abhängigkeit</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>}</Field>}
       <Field label="Servicefirma *">{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
+      <AssetTile inDialog value={asset} customer={account} onChange={setAsset} note={kind === 'order' && asset && account && !usable ? 'Die Anlage gehört nicht zur Servicefirma und wird nicht übernommen.' : undefined} />
       {kind === 'order' ? <>
-        <AssetTile inDialog value={asset} customer={account} onChange={setAsset} note={asset && account && !usable ? 'Die Anlage gehört nicht zur Servicefirma und wird nicht übernommen.' : undefined} />
+        <IncidentTypeField types={options.incidentTypes.filter((x) => !x.group)} value={incidentId} required={usable} onChange={setIncidentId} hint="Bringt Aufgaben und Produkte mit. Der Aufwand bleibt, wie du ihn angibst." />
         <div className="row">
           <Field label="Arbeitsauftragstyp *">{(id) => <select id={id} value={typeId} onChange={(e) => setTypeId(e.target.value)}>{options.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
           <Field label="Preisliste *">{(id) => <select id={id} value={priceList?.id ?? ''} onChange={(e) => setPriceId(e.target.value)}>{options.priceLists.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
@@ -136,6 +165,7 @@ export function TaskDialog({ project, task, tasks, onShift, resources, plan: pla
       <p className="big pj-title"><i style={{ background: project.color }} />{project.name}</p>
       <p className="muted"><KindIcon item={item} />{[task.number ? `Arbeitsauftrag ${task.number}` : 'Serviceaktivität', task.statusName, item.account].filter(Boolean).join(' · ')}</p>
       <div className="pj-sum"><strong>{hoursText(work)} von {hoursText(task.effort)} eingeplant</strong><b className="load"><b style={{ width: `${task.effort ? Math.min(1, work / task.effort) * 100 : 0}%`, background: project.color }} /></b></div>
+      <TaskAsset task={task} customer={item.accountId ? { id: item.accountId, name: item.account ?? '', type: 'account' } : project.account} disabled={!!step} />
       <div className="tabs" role="tablist"><button role="tab" aria-selected={tab === 'plan'} disabled={task.done || !!step} onClick={() => setTab('plan')}>Einplanen</button><button role="tab" aria-selected={tab === 'dates'} disabled={!!step} onClick={() => setTab('dates')}>Termine ({task.bookings.length})</button><button role="tab" aria-selected={tab === 'links'} disabled={!!step} onClick={() => setTab('links')}>Abhängigkeiten{linked ? ` (${linked})` : ''}</button></div>
       {!step && <OrderAlert task={task} tasks={tasks} projects={[project]} onShift={onShift} />}
       {step && <div className="pj-progress" role="status"><span>{step.done} von {step.all} Terminen gespeichert. Bitte lass das Fenster so lange offen.</span><progress max={step.all} value={step.done} /></div>}

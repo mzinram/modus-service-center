@@ -147,6 +147,10 @@ export class DemoProvider implements DataProvider {
   async bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void) {
     for (const [i, x] of slots.entries()) { await this.book(r, x.resourceId, x.start, x.end); onStep(i + 1); if (i % 10 === 0) await new Promise((ok) => setTimeout(ok, 30)); }
   }
+  async setTaskAsset(t: ProjectTask, asset: Ref | null, incidentType?: Ref) {
+    if (asset && t.number && !(incidentType ?? t.incidentType)) throw new Error('Die Angabe eines primären Vorfalltyps ist erforderlich.');
+    Object.assign(this.taskList.find((x) => x.id === t.id)!, { asset: asset ?? undefined, ...(incidentType && { incidentType }) });
+  }
   async linkTasks(prev: ProjectTask, next: ProjectTask) { const t = this.taskList.find((x) => x.id === next.id)!; t.after = [...(t.after ?? []), { id: uid(), taskId: prev.id }]; }
   async unlinkTasks(linkId: string) { for (const t of this.taskList) t.after = t.after?.filter((l) => l.id !== linkId); }
   async moveTasks(moves: TaskMove[], onStep: (done: number) => void) {
@@ -331,7 +335,7 @@ export class DemoProvider implements DataProvider {
   async workOrderOptions() {
     return {
       types: [ref('wt1', 'Reparatur'), ref('wt2', 'Wartung'), ref('wt3', 'Installation')],
-      incidentTypes: [{ ...ref('it1', 'Störung Kälteanlage'), duration: 120 }, { ...ref('it2', 'Jährliche Wartung'), duration: 180 }],
+      incidentTypes: [{ ...ref('it1', 'Störung Kälteanlage'), duration: 120 }, { ...ref('it2', 'Jährliche Wartung'), duration: 180 }, { ...ref('it3', 'Großwartung im Team'), duration: 480, group: true }],
       priorities: [ref('p1', 'Hoch'), ref('p2', 'Normal')],
       priceLists: [ref('pl1', 'Standardpreisliste')],
     };
@@ -344,7 +348,7 @@ export class DemoProvider implements DataProvider {
     if (n.summary === 'Fehler') throw new Error('Der Umsatzsteuercode ist erforderlich.');
     const number = `00${874 + this.wos.length}`;
     const w = { id: uid(), number, summary: n.summary, systemStatus: 690970000, statusName: 'Nicht geplant', type: n.type.name, account: n.account, asset: n.asset, createdOn: new Date().toISOString(), windowStart: n.windowStart, windowEnd: n.windowEnd, ticket: n.ticketId ? ref(n.ticketId, this.t(n.ticketId).title) : undefined };
-    if (n.projectId) this.taskList.push({ id: w.id, projectId: n.projectId, title: n.summary, number, done: false, effort: n.duration, from: n.windowStart, to: n.windowEnd });
+    if (n.projectId) this.taskList.push({ id: w.id, projectId: n.projectId, title: n.summary, number, done: false, effort: n.duration, asset: n.asset, incidentType: n.incidentType, from: n.windowStart, to: n.windowEnd });
     this.wos.unshift(w);
     this.reqs.unshift({ id: uid(), name: number, duration: n.duration, workOrder: ref(w.id, number), account: n.account.name, accountId: n.account.id, ...SITES[n.account.id], priority: n.priority?.name, ticketId: n.ticketId, project: n.projectId ? { id: n.projectId, task: n.summary } : undefined, createdOn: w.createdOn, from: n.windowStart, to: n.windowEnd });
     return copy(w);
@@ -356,7 +360,7 @@ export class DemoProvider implements DataProvider {
   }
   async createServiceActivity(n: NewServiceActivity) {
     const id = uid(), place = n.site ? SITES[n.site.id] : undefined, createdOn = new Date().toISOString();
-    if (n.projectId) this.taskList.push({ id, projectId: n.projectId, title: n.title, done: false, effort: n.duration, from: n.windowStart, to: n.windowEnd });
+    if (n.projectId) this.taskList.push({ id, projectId: n.projectId, title: n.title, done: false, effort: n.duration, asset: n.asset, from: n.windowStart, to: n.windowEnd });
     this.acts.unshift({ id, ticketId: n.ticketId ?? '', title: n.title, text: n.text, service: n.service, place: place?.address ?? 'Im Haus oder aus der Ferne', status: 1, statusName: 'Angefordert', duration: n.duration, createdOn });
     this.reqs.unshift({ id, name: n.title, duration: n.duration, service: ref(id, n.title), account: n.customer?.name, accountId: n.customer?.id, ...place, ticketId: n.ticketId, project: n.projectId ? { id: n.projectId, task: n.title } : undefined, createdOn, from: n.windowStart, to: n.windowEnd });
     return id;

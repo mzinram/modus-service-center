@@ -218,6 +218,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "msdyn_incidenttype_requirementgroups": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "msdyn_incidenttype_requirementgroupid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "msdyn_incidenttypes": {
     "tableId": "",
     "version": "",
