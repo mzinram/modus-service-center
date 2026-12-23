@@ -6,6 +6,8 @@ import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtTime } from '../format';
 import type { Absence, Asset, Booking, Project, ProjectTask, Ref, Resource, ServiceType, SeriesSlot, WorkOrderOptions } from '../types';
 import { Dialog, Empty, Failed, Field, Loading, Lookup } from '../ui';
+import { before, ends, shift, workdays, type ShiftPlan } from './depend';
+import { DependTab, OrderAlert } from './DependTab';
 import { KindIcon } from './KindIcon';
 import { addDays, gaps, hoursText, isoDay, MIN, overlaps, parseDay, runsOf, series, spanOf, startOfDay, workOf, type Kind, type SeriesPlan, type Span } from './plan';
 
@@ -36,7 +38,7 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   );
 }
 
-interface FormProps { project: Project; onClose: () => void; /** mit `plan` geht es direkt weiter zum Einplanen */ onCreated: (id: string, plan: boolean) => void }
+interface FormProps { project: Project; /** Tätigkeiten des Projekts, die vorher fertig sein können */ tasks: ProjectTask[]; onClose: () => void; /** mit `plan` geht es direkt weiter zum Einplanen */ onCreated: (id: string, plan: boolean) => void }
 /** Neue Tätigkeit: ein Arbeitsauftrag oder eine Serviceaktivität im Projekt */
 export function TaskForm(p: FormProps) {
   const { data } = useApp();
@@ -44,9 +46,11 @@ export function TaskForm(p: FormProps) {
   if (r.data) return <Form {...p} {...r.data} />;
   return <Dialog title="Neue Tätigkeit" onClose={p.onClose} wide>{r.error ? <Failed text={r.error} retry={r.reload} /> : <Loading rows={5} />}</Dialog>;
 }
-function Form({ project, onClose, onCreated, options, services }: FormProps & { options: WorkOrderOptions; services: ServiceType[] }) {
+function Form({ project, tasks, onClose, onCreated, options, services }: FormProps & { options: WorkOrderOptions; services: ServiceType[] }) {
   const { data } = useApp();
+  const { notify } = useApp();
   const { busy, run, error } = useAction();
+  const [prevId, setPrevId] = useState('');
   const [kind, setKind] = useState<Kind>('order');
   const [title, setTitle] = useState('');
   const [hours, setHours] = useState(40);
@@ -71,6 +75,10 @@ function Form({ project, onClose, onCreated, options, services }: FormProps & { 
     if (await run(async () => {
       if (kind === 'order') id = (await data.createWorkOrder({ ...time, account: account!, type: type!, priceList, asset: usable ? { id: asset.id, name: asset.name } : undefined, summary: title.trim(), instructions: text.trim() || undefined })).id;
       else id = await data.createServiceActivity({ ...time, service: service!, title: title.trim(), text: text.trim() || undefined, customer: account, site: onSite ? account : undefined });
+      const prev = tasks.find((t) => t.id === prevId);
+      // Die Tätigkeit steht schon. Scheitert nur die Abhängigkeit, darf ein neuer Versuch sie nicht noch einmal anlegen.
+      if (prev) try { const made = (await data.projectTasks()).find((t) => t.id === id); if (!made) throw new Error('Die neue Tätigkeit ist noch nicht verfügbar.'); await data.linkTasks(prev, made); }
+      catch (e) { setTimeout(() => notify(`Die Tätigkeit ist angelegt, aber ohne Abhängigkeit. Ergänze sie unter „Abhängigkeiten“. ${e instanceof Error ? e.message : ''}`, 'error')); }
     }, `${kind === 'order' ? 'Arbeitsauftrag' : 'Serviceaktivität'} im Projekt ${project.name} angelegt`)) onCreated(id, plan);
   };
   return (
@@ -89,6 +97,7 @@ function Form({ project, onClose, onCreated, options, services }: FormProps & { 
         <Field label="Von *">{(id) => <input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
         <Field label="Bis *" hint={wrong ? 'Das Ende liegt vor dem Beginn.' : undefined}>{(id) => <input id={id} type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
       </div>
+      {tasks.length > 0 && <Field label="Beginnt erst nach" hint="Weitere Vorgänger lassen sich später ergänzen.">{(id) => <select id={id} value={prevId} onChange={(e) => setPrevId(e.target.value)}><option value="">Keine Abhängigkeit</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>}</Field>}
       <Field label="Servicefirma *">{(id) => <Lookup id={id} value={account} onChange={setAccount} search={(q) => data.searchAccounts(q)} placeholder="Firma suchen" />}</Field>
       {kind === 'order' ? <>
         <AssetTile inDialog value={asset} customer={account} onChange={setAsset} note={asset && account && !usable ? 'Die Anlage gehört nicht zur Servicefirma und wird nicht übernommen.' : undefined} />
@@ -110,31 +119,34 @@ const MAX_SLOTS = 250;
 const nameOf = (b: { name?: string } & Partial<Booking>) => b.project?.task ?? b.name ?? '';
 const dayText = (d: Date | string) => `${new Date(d).toLocaleDateString('de-DE', { weekday: 'short' })} ${fmtDate(d)}`;
 
-interface TaskProps { project: Project; task: ProjectTask; resources: Resource[]; /** direkt mit dem Einplanen beginnen */ plan?: boolean; onClose: () => void; onDay: (day: Date, itemId?: string) => void }
+interface TaskProps { project: Project; task: ProjectTask; /** alle Tätigkeiten, für die Abhängigkeiten */ tasks: ProjectTask[]; onShift: (p: ShiftPlan) => void; resources: Resource[]; /** direkt mit dem Einplanen beginnen */ plan?: boolean; onClose: () => void; onDay: (day: Date, itemId?: string) => void }
 /** Eine Tätigkeit über Wochen einplanen, Termine ansehen und Überschneidungen auflösen */
-export function TaskDialog({ project, task, resources, plan: planFirst, onClose, onDay }: TaskProps) {
+export function TaskDialog({ project, task, tasks, onShift, resources, plan: planFirst, onClose, onDay }: TaskProps) {
   const [step, setStep] = useState<{ done: number; all: number }>();
-  const [tab, setTab] = useState<'plan' | 'dates'>(!task.done && (planFirst || !task.bookings.length) ? 'plan' : 'dates');
-  const work = workOf(task.bookings), item = task.requirement;
+  const [tab, setTab] = useState<'plan' | 'dates' | 'links'>(!task.done && (planFirst || !task.bookings.length) ? 'plan' : 'dates');
+  const work = workOf(task.bookings), item = task.requirement, linked = (task.after?.length ?? 0) + tasks.filter((t) => t.after?.some((l) => l.taskId === task.id)).length;
   // Während Termine entstehen, bleibt der Dialog offen, damit der Stand sichtbar ist
   return (
     <Dialog title={task.title} onClose={() => { if (!step) onClose(); }} wide>
       <p className="big pj-title"><i style={{ background: project.color }} />{project.name}</p>
       <p className="muted"><KindIcon item={item} />{[task.number ? `Arbeitsauftrag ${task.number}` : 'Serviceaktivität', task.statusName, item.account].filter(Boolean).join(' · ')}</p>
       <div className="pj-sum"><strong>{hoursText(work)} von {hoursText(task.effort)} eingeplant</strong><b className="load"><b style={{ width: `${task.effort ? Math.min(1, work / task.effort) * 100 : 0}%`, background: project.color }} /></b></div>
-      <div className="tabs" role="tablist"><button role="tab" aria-selected={tab === 'plan'} disabled={task.done || !!step} onClick={() => setTab('plan')}>Einplanen</button><button role="tab" aria-selected={tab === 'dates'} disabled={!!step} onClick={() => setTab('dates')}>Termine ({task.bookings.length})</button></div>
+      <div className="tabs" role="tablist"><button role="tab" aria-selected={tab === 'plan'} disabled={task.done || !!step} onClick={() => setTab('plan')}>Einplanen</button><button role="tab" aria-selected={tab === 'dates'} disabled={!!step} onClick={() => setTab('dates')}>Termine ({task.bookings.length})</button><button role="tab" aria-selected={tab === 'links'} disabled={!!step} onClick={() => setTab('links')}>Abhängigkeiten{linked ? ` (${linked})` : ''}</button></div>
+      {!step && <OrderAlert task={task} tasks={tasks} projects={[project]} onShift={onShift} />}
       {step && <div className="pj-progress" role="status"><span>{step.done} von {step.all} Terminen gespeichert. Bitte lass das Fenster so lange offen.</span><progress max={step.all} value={step.done} /></div>}
-      {tab === 'plan' ? <PlanTab project={project} task={task} left={task.effort - work} resources={resources} step={step} setStep={setStep} onDone={() => setTab('dates')} /> : <DatesTab task={task} setStep={setStep} busy={!!step} onDay={onDay} />}
+      {tab === 'links' ? <DependTab task={task} tasks={tasks} /> : tab === 'plan' ? <PlanTab project={project} task={task} prev={before(tasks, task).map((x) => x.task)} left={task.effort - work} resources={resources} step={step} setStep={setStep} onDone={() => setTab('dates')} /> : <DatesTab task={task} onMove={(to) => onShift(shift(tasks, [project], task.id, workdays(new Date(task.bookings.filter((b) => b.phase === PHASE.scheduled).map((b) => b.start).sort()[0]), to, task.bookings)))} setStep={setStep} busy={!!step} onDay={onDay} />}
     </Dialog>
   );
 }
 
-function PlanTab({ project, task, left, resources, step, setStep, onDone }: { project: Project; task: ProjectTask; left: number; resources: Resource[]; step?: object; setStep: (s?: { done: number; all: number }) => void; onDone: () => void }) {
+function PlanTab({ project, task, prev, left, resources, step, setStep, onDone }: { project: Project; task: ProjectTask; /** Vorgänger */ prev: ProjectTask[]; left: number; resources: Resource[]; step?: object; setStep: (s?: { done: number; all: number }) => void; onDone: () => void }) {
   const { data, notify, refresh } = useApp();
   const { busy, run } = useAction();
-  const today = isoDay(new Date()), first = task.from ? isoDay(new Date(task.from)) : project.start ?? today;
-  const [from, setFrom] = useState(first < today ? today : first);
-  const [to, setTo] = useState(() => { const end = task.to ? isoDay(new Date(task.to)) : project.end; return end && end >= (first < today ? today : first) ? end : isoDay(addDays(new Date(), 28)); });
+  // Vor dem Ende der Vorgänger kann nichts beginnen
+  const limit = ends(prev.flatMap((p) => p.bookings)), last = prev.find((p) => ends(p.bookings) === limit), unplanned = prev.filter((p) => !p.done && !p.bookings.length);
+  const [first] = useState(() => [isoDay(new Date()), task.from ? isoDay(new Date(task.from)) : project.start ?? '', limit == null ? '' : isoDay(new Date(limit).getHours() >= BOARD.workStart ? addDays(new Date(limit), 1) : new Date(limit))].sort().at(-1)!);
+  const [from, setFrom] = useState(first);
+  const [to, setTo] = useState(() => { const end = task.to ? isoDay(new Date(task.to)) : project.end; return end && end >= first ? end : isoDay(addDays(parseDay(first), 28)); });
   const [weekdays, setWeekdays] = useState([1, 2, 3, 4, 5]);
   const [begin, setBegin] = useState(`${String(BOARD.workStart).padStart(2, '0')}:00`);
   const [hours, setHours] = useState(8);
@@ -155,6 +167,7 @@ function PlanTab({ project, task, left, resources, step, setStep, onDone }: { pr
   const plan = make(people, onlyEffort ? Math.max(left, 0) : undefined);
   const name = (id: string) => resources.find((r) => r.id === id)?.name ?? task.bookings.find((b) => b.resourceId === id)?.resource ?? '–';
   const known = resources.filter((r) => r.person && (people.includes(r.id) || r.name.toLowerCase().includes(q.toLowerCase())));
+  const early = limit != null && !!plan?.slots.some((x) => x.start.getTime() < limit);
   const tooMany = !!plan && plan.slots.length > MAX_SLOTS;
 
   const save = async (slots: SeriesSlot[]) => {
@@ -171,6 +184,8 @@ function PlanTab({ project, task, left, resources, step, setStep, onDone }: { pr
   };
 
   return <>
+    {last && <p className={early ? 'pj-wrong' : 'muted'}>Beginnt erst nach {last.title}, also ab {dayText(new Date(limit!))}, {fmtTime(new Date(limit!).toISOString())} Uhr.{early && ' Wähle einen späteren Beginn.'}</p>}
+    {unplanned.length > 0 && <p className="muted">Noch nicht eingeplant ist der Vorgänger {unplanned.map((p) => p.title).join(', ')}.</p>}
     <div className="row">
       <Field label="Von *">{(id) => <input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />}</Field>
       <Field label="Bis einschließlich *" hint={wrong ? 'Das Ende liegt vor dem Beginn.' : long ? 'Plane höchstens 400 Tage auf einmal.' : undefined}>{(id) => <input id={id} type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
@@ -194,15 +209,17 @@ function PlanTab({ project, task, left, resources, step, setStep, onDone }: { pr
       {plan.cuts.length > 0 && <details><summary>An {plan.cuts.length} {plan.cuts.length === 1 ? 'Tag' : 'Tagen'} wird um andere Einsätze oder Abwesenheiten herum geplant</summary>
         <ul>{plan.cuts.slice(0, 60).map((c) => <li key={`${c.resourceId}${c.day.getTime()}`}>{dayText(c.day)}, {name(c.resourceId)}: {c.by.join(', ')} ({c.left ? `${hoursText(c.left)} bleiben` : 'kein Termin'})</li>)}{plan.cuts.length > 60 && <li>und {plan.cuts.length - 60} weitere</li>}</ul></details>}
     </section>}
-    <div className="actions"><button className="btn primary" disabled={busy || !!step || !plan?.slots.length || tooMany} onClick={() => save(plan!.slots)}>{plan?.slots.length && people.length ? `${plan.slots.length} ${plan.slots.length === 1 ? 'Termin' : 'Termine'} einplanen` : 'Einplanen'}</button></div>
+    <div className="actions"><button className="btn primary" disabled={busy || !!step || !plan?.slots.length || tooMany || early} onClick={() => save(plan!.slots)}>{plan?.slots.length && people.length ? `${plan.slots.length} ${plan.slots.length === 1 ? 'Termin' : 'Termine'} einplanen` : 'Einplanen'}</button></div>
   </>;
 }
 
-function DatesTab({ task, busy: stepping, setStep, onDay }: { task: ProjectTask; busy: boolean; setStep: (s?: { done: number; all: number }) => void; onDay: TaskProps['onDay'] }) {
+function DatesTab({ task, busy: stepping, setStep, onDay, onMove }: { task: ProjectTask; onMove: (to: Date) => void; busy: boolean; setStep: (s?: { done: number; all: number }) => void; onDay: TaskProps['onDay'] }) {
   const { data, notify, refresh } = useApp();
   const { busy, run } = useAction();
   const [since, setSince] = useState(isoDay(new Date()));
   const [more, setMore] = useState(false);
+  const firstOpen = task.bookings.filter((b) => b.phase === PHASE.scheduled).map((b) => b.start).sort()[0], begin = firstOpen ? isoDay(new Date(firstOpen)) : '';
+  const [target, setTarget] = useState('');
   const sorted = [...task.bookings].sort((a, b) => a.start.localeCompare(b.start));
   const key = sorted.length ? `${sorted[0].start}|${sorted.map((b) => b.end).sort().at(-1)}` : '-';
   const load = useLoad(async () => (sorted.length ? data.bookings(startOfDay(new Date(sorted[0].start)).toISOString(), addDays(startOfDay(new Date(key.split('|')[1])), 1).toISOString()) : []), `dates-${task.id}-${key}`, true);
@@ -258,6 +275,8 @@ function DatesTab({ task, busy: stepping, setStep, onDay }: { task: ProjectTask;
     </section>}
     <ul className="legs">{shown.map((r) => <li key={r.items[0].id}><span><strong>{fmtDate(r.start) === fmtDate(addDays(r.end, -1)) ? dayText(r.start) : `${dayText(r.start)} bis ${dayText(addDays(r.end, -1))}`}</strong><small>{r.items.length} {r.items.length === 1 ? 'Termin' : 'Termine'}, {hoursText(workOf(r.items))}, {[...new Set(r.items.map((b) => b.resource))].join(', ')}</small></span><button className="btn small" disabled={locked} onClick={() => onDay(r.start, task.id)}><CalendarLtrRegular />Tag öffnen</button></li>)}</ul>
     {runs.length > shown.length && <button className="link" onClick={() => setMore(true)}>Alle {runs.length} Abschnitte zeigen</button>}
+    {begin && <div className="pj-undo"><Field label="Beginn verschieben auf">{(id) => <input id={id} type="date" value={target || begin} onChange={(e) => setTarget(e.target.value)} />}</Field>
+      <button className="btn" disabled={locked || !target || target === begin} onClick={() => onMove(parseDay(target))}>Verschieben …</button></div>}
     {sorted.some((b) => b.phase === PHASE.scheduled) && <div className="pj-undo"><Field label="Geplante Termine zurücknehmen ab">{(id) => <input id={id} type="date" value={since} onChange={(e) => setSince(e.target.value)} />}</Field>
       <button className="btn" disabled={locked || !later.length} onClick={() => steps(teamOnce(later.map((b) => full.get(b.id)!)), (b) => data.unplan(b), `${later.length} ${later.length === 1 ? 'Termin' : 'Termine'} zurückgenommen`)}>{later.length} {later.length === 1 ? 'Termin' : 'Termine'} zurücknehmen</button></div>}
   </>;

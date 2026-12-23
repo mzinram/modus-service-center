@@ -312,6 +312,12 @@ export interface ProjectTask {
   /** Bedarf für weitere Termine, `duration` ist der gesamte Aufwand */
   requirement: Requirement;
   bookings: TaskBooking[];
+  /** Vorgänger, die zuerst beendet sein müssen; fehlt, wenn sie sich nicht laden ließen */
+  after?: TaskLink[];
 }
+/** Abhängigkeit „Ende-Anfang“, `id` ist der Datensatz, `taskId` der Vorgänger */
+export interface TaskLink { id: string; taskId: string }
+/** Neue Zeiten einer Tätigkeit */
+export interface TaskMove { task: ProjectTask; /** Arbeitstage, negativ heißt früher */ days: number; moves: { booking: TaskBooking; start: Date; end: Date }[]; window?: { from: Date; to: Date } }
 /** Ein Termin einer Serie */
 export interface SeriesSlot { resourceId: string; start: Date; end: Date }

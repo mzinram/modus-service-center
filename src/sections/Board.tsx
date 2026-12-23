@@ -7,13 +7,15 @@ import { BOARD, PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime } from '../format';
 import { ProjectBoard, type ProjectMode } from '../board/ProjectBoard';
 import { ProjectDialog, TaskDialog, TaskForm } from '../board/ProjectDialogs';
+import { behind, before, ends, shift, tooEarly, workdays, type ShiftPlan } from '../board/depend';
+import { ShiftDialog } from '../board/ShiftDialog';
 import { BatchDialog } from '../board/BatchDialog';
 import { TeamDialog } from '../board/TeamDialog';
 import { KindIcon } from '../board/KindIcon';
 import { addDays, atHour, chain, crewText, dayTeams, itemId, kindOf, spanText, type Kind, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
 import { TourPlanner, type Draft } from '../board/TourPlanner';
 import { TourWeek } from '../board/TourWeek';
-import type { Absence, Booking, DayTeam, Project, Requirement, Resource } from '../types';
+import type { Absence, Booking, DayTeam, Project, ProjectTask, Requirement, Resource } from '../types';
 import { Empty, Failed, Loading } from '../ui';
 import { BookingDialog } from '../components/BookingDialog';
 
@@ -51,6 +53,8 @@ export function Board({ focus: wanted }: { focus?: string }) {
   const [projectEdit, setProjectEdit] = useState<{ project?: Project }>();
   const [taskNew, setTaskNew] = useState<Project>();
   const [taskOpen, setTaskOpen] = useState<{ id: string; plan?: boolean }>();
+  // Verschieben im Projekt, das noch bestätigt werden muss
+  const [shifting, setShifting] = useState<{ plan: ShiftPlan; tasks: ProjectTask[] }>();
   // Aus der Projektansicht geöffneter Termin; ein gezielter Aufruf von außen geht vor
   const [mark, setMark] = useState<string>();
   const focus = mark ?? wanted;
@@ -156,9 +160,33 @@ export function Board({ focus: wanted }: { focus?: string }) {
     const clash = books.data?.some((b) => people.includes(b.resourceId) && !ownIds.includes(b.id) && new Date(b.start) < end && new Date(b.end) > start);
     if (await run(() => (item.req ? data.book(item.req, team ?? resourceId, start, end, travel) : data.moveBooking(item.booking, resourceId, start, end, travel)))) {
       notify(`${item.req ? 'Eingeplant' : 'Verschoben'}: ${fmtDate(start)}, ${fmtTime(start)} bis ${fmtTime(end)} Uhr${clash ? '. Achtung, es gibt eine Überschneidung.' : away ? '. Achtung, die Ressource ist dann abwesend.' : apart ? '. Achtung, die Personen sind an diesem Tag kein Team.' : ''}`);
+      if ((item.req ?? item.booking).project) void checkOrder(item, start, end);
       return true;
     }
     return false;
+  };
+
+  /** Prüft nach dem Ziehen eines einzelnen Termins, ob Vorgänger und Nachfolger noch passen */
+  const checkOrder = async (item: Item, start: Date, end: Date) => {
+    const id = itemId((item.req ?? item.booking)!);
+    let all: ProjectTask[];
+    try { all = await data.projectTasks(); } catch { return; }
+    const t = all.find((x) => x.id === id);
+    if (!t) return;
+    const early = before(all, t).find((p) => tooEarly(p.task, t));
+    if (early) { notify(`Achtung, ${early.task.title} muss vorher fertig sein und endet erst am ${fmtDate(new Date(ends(early.task.bookings)!))}, ${fmtTime(new Date(ends(early.task.bookings)!).toISOString())} Uhr.`, 'error'); }
+    if (!behind(all, t).length) return;
+    // Verlegt der Termin das Ende der Tätigkeit, ziehen die Nachfolger um dieselben Arbeitstage mit
+    const own = item.booking, own2 = own && [own.id, ...(own.mates?.map((m) => m.id) ?? [])];
+    const old = own2 && ends(t.bookings.map((b) => (own2.includes(b.id) ? own : b))), now = ends(t.bookings);
+    const plan = shift(all, projects.data ?? [], t.id, old != null && now != null && (end.getTime() === now || start < new Date(old)) ? workdays(new Date(old), new Date(now), t.bookings) : 0, true);
+    if (plan.moves.length) setShifting({ plan, tasks: all });
+  };
+  const propose = (plan: ShiftPlan) => {
+    setTaskOpen(undefined);
+    if (plan.moves.length) setShifting({ plan, tasks: tasks.data ?? [] });
+    else if (plan.held) notify(`${plan.root.title} kann nicht früher beginnen, ${plan.held.title} endet erst am ${fmtDate(new Date(ends(plan.held.bookings)!))}.`, 'error');
+    else notify('Das ändert keinen Termin.');
   };
 
   /** Rechnet die Zeigerposition in Ressource und Uhrzeit um. */
@@ -274,10 +302,11 @@ export function Board({ focus: wanted }: { focus?: string }) {
         resourceId={driver} onResource={setDriver} tourId={tourId} onTour={setTourId} draft={draft} setDraft={setDraft} openItem={setEdit} focus={focus} />}
       {byProject && <ProjectBoard from={from} to={addDays(from, days.length)} months={months} mode={mode} projects={projects.data} tasks={tasks.data} bookings={books.data} absences={off.data ?? []} resources={mode === 'people' ? shownRes : res.data ?? []}
         error={projects.error ?? tasks.error ?? books.error ?? res.error} retry={() => { projects.reload(); tasks.reload(); books.reload(); res.reload(); }}
-        onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={(d) => setDate(startOfDay(d))} />}
+        onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={(d) => setDate(startOfDay(d))} pending={shifting?.plan} onShift={propose} />}
+      {shifting && <ShiftDialog plan={shifting.plan} tasks={shifting.tasks} projects={projects.data ?? []} onClose={() => setShifting(undefined)} />}
       {projectEdit && <ProjectDialog project={projectEdit.project} onClose={() => setProjectEdit(undefined)} />}
-      {taskNew && <TaskForm project={taskNew} onClose={() => setTaskNew(undefined)} onCreated={(id, plan) => { setTaskNew(undefined); if (plan) setTaskOpen({ id, plan }); }} />}
-      {task && taskProject && <TaskDialog key={task.id} project={taskProject} task={task} plan={taskOpen?.plan} resources={res.data ?? []} onClose={() => setTaskOpen(undefined)} onDay={openDay} />}
+      {taskNew && <TaskForm project={taskNew} tasks={tasks.data?.filter((t) => t.projectId === taskNew.id) ?? []} onClose={() => setTaskNew(undefined)} onCreated={(id, plan) => { setTaskNew(undefined); if (plan) setTaskOpen({ id, plan }); }} />}
+      {task && taskProject && <TaskDialog key={task.id} project={taskProject} task={task} tasks={tasks.data ?? []} onShift={propose} plan={taskOpen?.plan} resources={res.data ?? []} onClose={() => setTaskOpen(undefined)} onDay={openDay} />}
       {view === 'tours' && <TourWeek days={days} onOpen={(t) => planTour(t.resource?.id, t.id, new Date(`${t.date}T00:00`))} onPlan={(d) => planTour(undefined, undefined, d)} />}
       {(view === 'day' || view === 'week') && <div className={`board-body${pane ? '' : ' no-pane'}`}>
         {!pane && <button className="pane-open" onClick={() => setPane(true)} aria-label="Einzuplanende Aufträge einblenden"><PanelLeftExpandRegular /><span>Einzuplanen {openReqs?.length ?? ''}</span></button>}

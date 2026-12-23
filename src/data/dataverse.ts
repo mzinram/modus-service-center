@@ -5,7 +5,7 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { CHECK, CREW, TEAM_NAMES, MAP_KEY_VARIABLE, REQUIREMENT_CANCELED, SERVICE, SERVICE_STATUS, WORK_PLACE, PHASE, PROCESSES, STOP_OPEN, TOUR_PLANNED, TOUR_SERVICE, WO, TIME_TYPE_WORK } from '../config';
 import { groupBy, minutesBetween } from '../format';
 import type {
-  Project, ProjectInput, ProjectTask, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
+  Project, ProjectInput, ProjectTask, TaskLink, TaskMove, SeriesSlot, Article, ArticleDetail, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
   Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, TourStop, WorkOrder, WorkOrderOptions,
 } from '../types';
 import type { DataProvider } from './provider';
@@ -727,7 +727,9 @@ export class DataverseProvider implements DataProvider {
   }
   async projectTasks(): Promise<ProjectTask[]> {
     const projects = (await this.projects()).map((p) => p.id);
-    const [orders, services] = await Promise.all([
+    const [links, orders, services] = await Promise.all([
+      // Ohne Rechte auf die Tabelle bleibt die Projektansicht nutzbar und weist darauf hin
+      list('modus_taetigkeitsabhaengigkeits', { select: ['modus_taetigkeitsabhaengigkeitid', '_modus_vorgaengerid_value', '_modus_nachfolgerid_value'], filter: 'statecode eq 0', orderBy: ['createdon asc'], top: 5000 }).catch(() => undefined),
       anyOf('_modus_projektid_value', projects, (f) => list('msdyn_workorders', { select: [...PLACE_COLS.split(','), 'msdyn_systemstatus', 'msdyn_timefrompromised', 'msdyn_timetopromised', 'createdon'], filter: `msdyn_systemstatus ne ${WO.canceled} and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
       anyOf('_regardingobjectid_value', projects, (f) => list('serviceappointments', { select: SERVICE_COLS, filter: `statecode ne 2 and (${f})`, orderBy: ['createdon asc'], top: 1000 })),
     ]);
@@ -740,23 +742,63 @@ export class DataverseProvider implements DataProvider {
     const toBooking = (b: Row) => ({ id: String(b.bookableresourcebookingid), resourceId: String(b._resource_value), resource: lookup(b, 'resource')?.name ?? '–', start: String(b.starttime), end: String(b.endtime), travel: n(b.msdyn_estimatedtravelduration), phase: phaseOfStatus((b.BookingStatus as Row | null) ?? {}) });
     const live = groupBy(orderBooks.filter((b) => (b.BookingStatus as Row | null)?.status !== 3), (b) => String(b._msdyn_workorder_value));
     const reqs = groupBy(orderReqs, (r) => String(r._msdyn_workorder_value)), books = groupBy(serviceBooks, (b) => String(b._msdyn_serviceappointment_value));
+    // Die Abhängigkeit verbindet Bedarfe, weil Arbeitsaufträge und Serviceaktivitäten beide einen haben
+    const taskOf = new Map([...orderReqs.map((r) => [String(r.msdyn_resourcerequirementid), String(r._msdyn_workorder_value)] as const), ...[...serviceReqs].map(([id, r]) => [String(r.msdyn_resourcerequirementid), id] as const)]);
+    const after = (id: string): TaskLink[] | undefined => links?.flatMap((l) => { const prev = taskOf.get(String(l._modus_vorgaengerid_value)); return prev && taskOf.get(String(l._modus_nachfolgerid_value)) === id ? [{ id: String(l.modus_taetigkeitsabhaengigkeitid), taskId: prev }] : []; });
     return [
       ...orders.map((r) => {
         // Bei mehreren Bedarfen zählt der älteste, wie bei Serviceaktivitäten
         const id = String(r.msdyn_workorderid), req = reqs.get(id)?.[0], number = String(r.msdyn_name), effort = n(req?.msdyn_duration) ?? 0;
         return {
-          id, projectId: String(r._modus_projektid_value), title: taskName(r), number, statusName: label(r, 'msdyn_systemstatus') ?? '–', done: [WO.completed, WO.posted].some((x) => x === r.msdyn_systemstatus), effort, from: s(r.msdyn_timefrompromised), to: s(r.msdyn_timetopromised),
+          id, projectId: String(r._modus_projektid_value), after: after(id), title: taskName(r), number, statusName: label(r, 'msdyn_systemstatus') ?? '–', done: [WO.completed, WO.posted].some((x) => x === r.msdyn_systemstatus), effort, from: s(r.msdyn_timefrompromised), to: s(r.msdyn_timetopromised),
           requirement: { id: s(req?.msdyn_resourcerequirementid) ?? '', name: s(req?.msdyn_name) ?? number, duration: effort, workOrder: { id, name: number }, ...place(r), createdOn: String(r.createdon) }, bookings: (live.get(id) ?? []).map(toBooking),
         };
       }),
       ...services.map((r) => {
         const id = String(r.activityid), req = serviceReqs.get(id), title = s(r.subject) ?? '(ohne Betreff)', effort = n(req?.msdyn_duration) || n(r.scheduleddurationminutes) || 60;
         return {
-          id, projectId: lookup(r, 'regardingobjectid')!.id, title, statusName: label(r, 'statuscode') ?? '–', done: r.statecode === 1, effort, from: s(req?.msdyn_timefrompromised), to: s(req?.msdyn_timetopromised),
+          id, projectId: lookup(r, 'regardingobjectid')!.id, after: after(id), title, statusName: label(r, 'statuscode') ?? '–', done: r.statecode === 1, effort, from: s(req?.msdyn_timefrompromised), to: s(req?.msdyn_timetopromised),
           requirement: { id, name: title, duration: effort, service: { id, name: title }, ...context(r), lat: n(req?.msdyn_latitude) || undefined, lon: n(req?.msdyn_longitude) || undefined, createdOn: String(r.createdon) }, bookings: (books.get(id) ?? []).map(toBooking),
         };
       }),
     ];
+  }
+
+  async linkTasks(prev: ProjectTask, next: ProjectTask) {
+    const [a, b] = await Promise.all([prev, next].map(async (t) => (t.requirement.service ? this.requirementOf(t.requirement) : t.requirement.id)));
+    if (!a || !b) throw new Error('Zu einem der Arbeitsaufträge gibt es keinen Bedarf. Lege ihn in Field Service an.');
+    await create('modus_taetigkeitsabhaengigkeits', { modus_name: `${prev.title} → ${next.title}`.slice(0, 250), 'modus_VorgaengerId@odata.bind': bind('msdyn_resourcerequirements', a), 'modus_NachfolgerId@odata.bind': bind('msdyn_resourcerequirements', b) });
+  }
+  async unlinkTasks(linkId: string) { await remove('modus_taetigkeitsabhaengigkeits', linkId); }
+  async moveTasks(moves: TaskMove[], onStep: (done: number) => void) {
+    const undo: (() => Promise<unknown>)[] = [];
+    let done = 0;
+    const time = (start: Date, end: Date, travel?: number): Row => ({ ...travelCols(start, travel), starttime: start.toISOString(), endtime: end.toISOString(), duration: Math.round((end.getTime() - start.getTime()) / 60000) });
+    try {
+      for (const m of moves) {
+        // Nacheinander, weil Field Service nach jeder Buchung denselben Bedarf und Auftrag fortschreibt
+        for (const { booking: b, start, end } of m.moves) {
+          await update('bookableresourcebookings', b.id, time(start, end, b.travel));
+          undo.push(() => update('bookableresourcebookings', b.id, time(new Date(b.start), new Date(b.end), b.travel)));
+          onStep(++done);
+        }
+        const r = m.task.requirement;
+        if (m.window) {
+          const [set, id] = r.workOrder ? ['msdyn_workorders', r.workOrder.id] as const : ['msdyn_resourcerequirements', await this.requirementOf(r)] as const;
+          const old = { msdyn_timefrompromised: m.task.from ?? null, msdyn_timetopromised: m.task.to ?? null }, next = { msdyn_timefrompromised: m.window.from.toISOString(), msdyn_timetopromised: m.window.to.toISOString() };
+          await update(set, id, next);
+          undo.push(() => update(set, id, old));
+          // Die Liste „Einzuplanen“ liest den Zeitraum am Bedarf
+          if (r.workOrder && r.id) { await update('msdyn_resourcerequirements', r.id, next); undo.push(() => update('msdyn_resourcerequirements', r.id, old)); }
+        }
+        if (r.service && m.moves.length) { await this.syncService(r.service.id, SERVICE.reserved); }
+      }
+    } catch (e) {
+      let left = 0;
+      for (let i = undo.length - 1; i >= 0; i--) await undo[i]().catch(() => { left++; });
+      for (const m of moves) if (m.task.requirement.service && m.moves.length) await this.syncService(m.task.requirement.service.id, SERVICE.reserved).catch(() => { left++; });
+      throw new Error(`${left ? 'Nicht alle Termine ließen sich zurücksetzen, bitte prüfe die Plantafel.' : 'Es wurde nichts verschoben.'} ${e instanceof Error ? e.message : ''}`, { cause: e });
+    }
   }
 
   // ---------- Plantafel ----------

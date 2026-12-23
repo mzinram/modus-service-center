@@ -3,7 +3,7 @@ import { minutesBetween } from '../format';
 import { SLA_STATUS } from '../sla';
 import type {
   ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Project, ProjectInput, ProjectTask, SeriesSlot, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Sla, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
+  Project, ProjectInput, ProjectTask, TaskMove, SeriesSlot, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, Sla, Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, WorkOrder,
 } from '../types';
 import type { DataProvider } from './provider';
 import { checkTeamMove, nextTeamName, teamPrefix, articleHtml, keywordsOf, RESOURCE_COLORS, PROJECT_COLORS } from './shared';
@@ -120,6 +120,8 @@ export class DemoProvider implements DataProvider {
     task('pw3', 'p1', 'Inbetriebnahme und Probelauf', 0, 40, 52, 70, '00903');
     task('ps1', 'p1', 'Einweisung Betriebspersonal', 0, 16, 70, 75).resources(['t1'], 70, 71);
     task('pw4', 'p2', 'Altanlage demontieren', 2, 60, 16, 30, '00904').resources(['t1'], 16, 22);
+    // Montage, Verdichter, Inbetriebnahme und Einweisung bauen aufeinander auf
+    for (const [prev, next] of [['pw1', 'pw2'], ['pw2', 'pw3'], ['pw3', 'ps1']]) this.taskList.find((t) => t.id === next)!.after = [{ id: uid(), taskId: prev }];
     // Eiliger Einsatz mitten in der Montage
     let clash = 17; while (new Date(at(clash, 0)).getDay() % 6 === 0) clash++;
     this.books.push({ id: 'b6', name: '00866', resourceId: 't0', start: at(clash, 10), end: at(clash, 12), statusId: 'p0', statusName: 'Geplant', phase: PHASE.scheduled, workOrder: ref('w8', '00866'), ...site(2) });
@@ -136,13 +138,22 @@ export class DemoProvider implements DataProvider {
     return copy(this.taskList.map((t): ProjectTask => {
       const own = this.books.filter((b) => (b.workOrder ?? b.service)?.id === t.id && b.phase !== PHASE.canceled), p = this.projectList.find((x) => x.id === t.projectId)!, item = ref(t.id, t.number ?? t.title);
       return {
-        ...t, statusName: own.length ? 'Geplant' : 'Nicht geplant', bookings: own.map((b) => ({ id: b.id, resourceId: b.resourceId, resource: this.res.find((r) => r.id === b.resourceId)!.name, start: b.start, end: b.end, travel: b.travel, phase: b.phase })),
+        ...t, after: t.after ?? [], done: own.length > 0 && own.every((b) => b.phase === PHASE.completed), statusName: own.length ? 'Geplant' : 'Nicht geplant', bookings: own.map((b) => ({ id: b.id, resourceId: b.resourceId, resource: this.res.find((r) => r.id === b.resourceId)!.name, start: b.start, end: b.end, travel: b.travel, phase: b.phase })),
         requirement: { id: this.reqs.find((r) => (r.workOrder ?? r.service)?.id === t.id)?.id ?? `req-${t.id}`, name: item.name, duration: t.effort, ...(t.number ? { workOrder: item } : { service: item }), account: p.account?.name, accountId: p.account?.id, ...(p.account && SITES[p.account.id]), project: { id: p.id, task: t.title }, createdOn: ago(100) },
       };
     }));
   }
   async bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void) {
     for (const [i, x] of slots.entries()) { await this.book(r, x.resourceId, x.start, x.end); onStep(i + 1); if (i % 10 === 0) await new Promise((ok) => setTimeout(ok, 30)); }
+  }
+  async linkTasks(prev: ProjectTask, next: ProjectTask) { const t = this.taskList.find((x) => x.id === next.id)!; t.after = [...(t.after ?? []), { id: uid(), taskId: prev.id }]; }
+  async unlinkTasks(linkId: string) { for (const t of this.taskList) t.after = t.after?.filter((l) => l.id !== linkId); }
+  async moveTasks(moves: TaskMove[], onStep: (done: number) => void) {
+    let done = 0;
+    for (const m of moves) {
+      for (const x of m.moves) { Object.assign(this.books.find((b) => b.id === x.booking.id)!, { start: x.start.toISOString(), end: x.end.toISOString() }); onStep(++done); }
+      if (m.window) for (const x of [this.taskList.find((t) => t.id === m.task.id), this.reqs.find((r) => (r.workOrder ?? r.service)?.id === m.task.id)]) if (x) Object.assign(x, { from: m.window.from.toISOString(), to: m.window.to.toISOString() });
+    }
   }
   /** Bedarf einer Tätigkeit so weit offen halten, wie noch Aufwand übrig ist */
   private reopen(id: string) {

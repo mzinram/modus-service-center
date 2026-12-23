@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useAction, useApp, useLoad } from '../app-context';
-import { addDays, spanText, startOfDay, suggest } from '../board/plan';
+import { addDays, itemId, spanText, startOfDay, suggest } from '../board/plan';
 import { PHASE } from '../config';
 import { fmtDate, fmtDuration, fmtTime, toLocalInput } from '../format';
+import { waitingFor } from '../board/depend';
 import { KindIcon } from '../board/KindIcon';
 import { WhoOptions } from '../board/WhoOptions';
 import type { Booking, DayTeam, Project, Requirement, Resource } from '../types';
@@ -40,6 +41,9 @@ export function BookingDialog({ req, booking, date, resources, teams = [], proje
   const service = !!item.service;
   const options = statuses.data?.filter((s) => (s.service != null) === service);
   const undo = async () => { if (await run(() => data.unplan(booking!), service ? 'Termin zurückgenommen, die Serviceaktivität ist wieder einzuplanen' : 'Buchung storniert')) onStatus(); };
+  // Erst wenn alle Vorgänger im Projekt fertig sind, kann dieser Einsatz beginnen
+  const waits = useLoad(async () => (booking?.project ? waitingFor(await data.projectTasks(), itemId(booking)) : []), `waits-${booking?.id ?? '-'}`);
+  const blocked = (phase: number) => phase !== PHASE.scheduled && phase !== PHASE.canceled && (waits.loading || !!waits.data?.length);
   const setStatus = async (id: string, text: string) => { if (await run(() => data.setBookingStatus(booking!, id), text)) onStatus(); };
   const save = async () => { setSaving(true); const s = new Date(start); await onSave(resource, s, new Date(s.getTime() + minutes * 60000), travel); setSaving(false); };
 
@@ -69,10 +73,11 @@ export function BookingDialog({ req, booking, date, resources, teams = [], proje
         <Field label="Beginn *">{(id) => <input id={id} type="datetime-local" disabled={locked} value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
         <Field label="Dauer in Minuten *" hint={minutes > 0 ? `${fmtDuration(minutes)}${travel ? `, davon ${fmtDuration(travel)} Anfahrt` : ''}` : undefined}>{(id) => <input id={id} type="number" min={15} step={15} disabled={locked} value={minutes} onChange={(e) => setMinutes(+e.target.value)} />}</Field>
       </div>
+      {!!booking && !!waits.data?.length && <p className="hint">{waits.data.map((t) => t.title).join(' und ')} {waits.data.length === 1 ? 'ist' : 'sind'} noch nicht abgeschlossen. Erst danach kann dieser Einsatz beginnen.</p>}
       {booking && <Field label="Status" hint={service ? 'Eine Statusänderung wird sofort gespeichert. „Abgesagt“ und „Nicht erschienen“ beenden die Serviceaktivität.' : 'Eine Statusänderung wird sofort gespeichert und wirkt auf den Arbeitsauftrag.'}>{(id) => (
         <select id={id} disabled={busy || !statuses.data} value={booking.statusId ?? ''} onChange={(e) => setStatus(e.target.value, 'Status geändert')}>
           {!options?.some((s) => s.id === booking.statusId) && <option value={booking.statusId ?? ''}>{booking.statusName ?? '–'}</option>}
-          {options?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {options?.map((s) => <option key={s.id} value={s.id} disabled={s.id !== booking.statusId && blocked(s.phase)}>{s.name}</option>)}
         </select>)}</Field>}
     </Dialog>
   );

@@ -1,6 +1,6 @@
 import type {
   Article, ArticleDetail, LinkedArticle, NewArticle, Absence, Asset, AssetHistory, Booking, BookingStatus, CheckItem, Checklist, EmailDetail, InboxItem, InboxKind, Me, NewActivity, NewTicket, NewWorkOrder, ProcessStage, Ref,
-  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, Project, ProjectInput, ProjectTask, SeriesSlot,
+  Requirement, Resource, Ticket, TicketPatch, TicketProcess, TicketScope, TimeEntry, TimelineItem, Tour, TourHead, WorkOrder, WorkOrderOptions, DayTeam, Membership, TeamPart, NewServiceActivity, ServiceActivity, ServiceType, Sla, Project, ProjectInput, ProjectTask, TaskMove, SeriesSlot,
 } from '../types';
 
 /** Die Oberfläche kennt nur dieses Interface; Dataverse und Beispieldaten setzen es um. */
@@ -95,6 +95,11 @@ export interface DataProvider {
   saveProject(p: ProjectInput, id?: string): Promise<string>;
   /** Arbeitsaufträge und Serviceaktivitäten aller aktiven Projekte mit ihren Terminen, abgesagte nicht */
   projectTasks(): Promise<ProjectTask[]>;
+  /** `next` beginnt erst, wenn `prev` beendet ist */
+  linkTasks(prev: ProjectTask, next: ProjectTask): Promise<void>;
+  unlinkTasks(linkId: string): Promise<void>;
+  /** Verschiebt Termine und Zeiträume. Scheitert ein Schritt, werden die übrigen zurückgesetzt. */
+  moveTasks(moves: TaskMove[], onStep: (done: number) => void): Promise<void>;
   /** Bucht viele Termine zu einem Bedarf nacheinander und meldet nach jedem den Stand */
   bookSeries(r: Requirement, slots: SeriesSlot[], onStep: (done: number) => void): Promise<void>;
 

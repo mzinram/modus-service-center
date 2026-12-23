@@ -238,6 +238,11 @@
           "entitySetName": "m365_salesprojekts",
           "logicalName": "m365_salesprojekt",
           "isHidden": false
+        },
+        "t_tigkeitsabh_ngigkeiten": {
+          "entitySetName": "modus_taetigkeitsabhaengigkeits",
+          "logicalName": "modus_taetigkeitsabhaengigkeit",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

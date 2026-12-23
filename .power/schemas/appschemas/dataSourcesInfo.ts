@@ -176,6 +176,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "modus_taetigkeitsabhaengigkeits": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "modus_taetigkeitsabhaengigkeitid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "modus_tours": {
     "tableId": "",
     "version": "",
