@@ -11,6 +11,7 @@ import { addDays, hoursText, itemId, kindOf, overlaps, parseDay, runsOf, sameDay
 
 export type ProjectMode = 'projects' | 'people';
 interface Props {
+  /** Zeitachse zum Schieben */ attach: (el: HTMLElement | null) => void; sliding: boolean; /** angebrochener Tag am linken Rand, während geschoben wird */ part: number; /** Tage in der Breite der Tafel */ days: number;
   from: Date; /** erster Tag danach */ to: Date; months: number; mode: ProjectMode;
   projects?: Project[]; tasks?: ProjectTask[]; bookings?: Booking[]; absences: Absence[]; resources: Resource[]; error?: string; retry: () => void;
   onProject: (p?: Project) => void; onNewTask: (p: Project) => void; onTask: (t: ProjectTask, plan?: boolean) => void; onDay: (day: Date, itemId?: string) => void; /** zu diesem Monat blättern */ onMonth: (day: Date) => void;
@@ -24,7 +25,7 @@ interface Pull { id: string; x: number; y: number; /** Pixel je Tag */ day: numb
 const span = (a: Date, b: Date) => (sameDay(a, addDays(b, -1)) ? fmtDate(a) : `${fmtDate(a)} bis ${fmtDate(addDays(b, -1))}`);
 
 /** Projekte und ihre Tätigkeiten über mehrere Monate, oder dieselben Termine nach Personen geordnet */
-export function ProjectBoard({ from, to, months, mode, projects, tasks: saved, bookings: booked, absences, resources, error, retry, onProject, onNewTask, onTask, onDay, onMonth, pending, onShift }: Props) {
+export function ProjectBoard({ attach, sliding, part, days, from, to, months, mode, projects, tasks: saved, bookings: booked, absences, resources, error, retry, onProject, onNewTask, onTask, onDay, onMonth, pending, onShift }: Props) {
   const [q, setQ] = useState('');
   const [closed, setClosed] = useState<string[]>([]);
   const [pull, setPull] = useState<Pull>();
@@ -72,21 +73,21 @@ export function ProjectBoard({ from, to, months, mode, projects, tasks: saved, b
     if (e.button !== 0 || pending || !canDrag(t)) return;
     setPull({ id: t.id, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY }, day: e.currentTarget.closest('.pj-track')!.getBoundingClientRect().width / days, days: 0 });
   };
-  const days = Math.round((to.getTime() - from.getTime()) / DAY);
   // In Tagen rechnen, damit die Zeitumstellung nichts verschiebt
-  const pos = (d: Date) => Math.min(Math.max(Math.round((startOfDay(d).getTime() - from.getTime()) / DAY) / days, 0), 1) * 100;
+  const at = (d: Date) => ((Math.round((startOfDay(d).getTime() - from.getTime()) / DAY) - part) / days) * 100;
+  const pos = (d: Date) => Math.min(Math.max(at(d), 0), 100);
   const box = (a: Date, b: Date): CSSProperties => ({ left: `${pos(a)}%`, width: `${pos(b) - pos(a)}%` });
   const seen = (a: Date, b: Date) => a < to && b > from;
   const clashes = overlaps(bookings ?? []);
   const nameOf = (b: Booking) => b.project?.task ?? b.name;
   const color = (id?: string) => projects?.find((p) => p.id === id)?.color ?? '#5e7198';
 
-  const heads = Array.from({ length: months }, (_, i) => new Date(from.getFullYear(), from.getMonth() + i, 1));
+  const heads = Array.from({ length: months + 2 }, (_, i) => new Date(from.getFullYear(), from.getMonth() + i, 1)).filter((d) => d < to), all = Array.from({ length: days + (part ? 1 : 0) }, (_, i) => addDays(from, i));
   // Tage im Monat, Wochen im Quartal, sonst nur Monate
-  const ticks = months === 1 ? Array.from({ length: days }, (_, i) => addDays(from, i)) : months <= 3 ? Array.from({ length: days }, (_, i) => addDays(from, i)).filter((d) => d.getDay() === 1) : [];
+  const ticks = months === 1 ? all : months <= 3 ? all.filter((d) => d.getDay() === 1) : [];
   const back = <>
-    {months === 1 && ticks.filter((d) => d.getDay() % 6 === 0).map((d) => <span key={`w${d.getTime()}`} className="pj-weekend" style={box(d, addDays(d, 1))} />)}
-    {ticks.map((d) => <span key={d.getTime()} className="pj-line" style={{ left: `${pos(d)}%` }} />)}
+    {months === 1 && ticks.filter((d) => d.getDay() % 6 === 0).map((d) => <span key={`w${d.getTime()}`} className="pj-weekend" style={{ left: `${at(d)}%`, width: `${100 / days}%` }} />)}
+    {ticks.map((d) => <span key={d.getTime()} className="pj-line" style={{ left: `${at(d)}%` }} />)}
     {heads.slice(1).map((d) => <span key={`m${d.getTime()}`} className="pj-line month" style={{ left: `${pos(d)}%` }} />)}
     {seen(new Date(), new Date()) && <span className="now" style={{ left: `${pos(new Date())}%` }} />}
   </>;
@@ -107,14 +108,14 @@ export function ProjectBoard({ from, to, months, mode, projects, tasks: saved, b
       <div className="res-cell">{label}</div>
       <div className="pj-scale">
         {heads.map((d, i) => <strong key={d.getTime()} style={box(d, i + 1 < heads.length ? heads[i + 1] : to)}>{d.toLocaleDateString('de-DE', { month: months > 6 ? 'short' : 'long', year: months > 6 ? '2-digit' : 'numeric' })}</strong>)}
-        {ticks.map((d) => <small key={d.getTime()} className={sameDay(d, new Date()) ? 'today' : ''} style={{ left: `${pos(d)}%`, ...(months === 1 && { width: `${100 / days}%`, textAlign: 'center' }) }}>{months === 1 ? d.getDate() : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}</small>)}
+        {ticks.map((d) => <small key={d.getTime()} className={sameDay(d, new Date()) ? 'today' : ''} style={{ left: `${at(d)}%`, ...(months === 1 && { width: `${100 / days}%`, textAlign: 'center' }) }}>{months === 1 ? d.getDate() : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}</small>)}
       </div>
     </div>
   );
   const tipTask = pull && tasks?.find((t) => t.id === pull.id), tipStart = tipTask && (begins(tipTask.bookings.filter((b) => b.phase === PHASE.scheduled)) ?? Date.parse(tipTask.from ?? ''));
   const tip = pull && pull.days !== 0 && <div className="pj-tip" style={{ left: pull.at.x + 14, top: pull.at.y + 16 }}>{preview?.held ? `Frühestens ${fmtDate(new Date(tipStart!))}, nach ${preview.held.title}` : `Ab ${new Date(tipStart!).toLocaleDateString('de-DE', { weekday: 'short' })} ${fmtDate(new Date(tipStart!))}`}{!!preview && preview.moves.length > 1 && <small>{preview.moves.length - 1} {preview.moves.length === 2 ? 'Nachfolger bewegt' : 'Nachfolger bewegen'} sich mit</small>}</div>;
   const pane = (label: ReactNode, body: ReactNode) => (
-    <section className={`grid-pane projects${months === 1 ? ' one' : ''}`} aria-label="Projektplantafel" style={{ '--wide': `${{ 1: 900, 3: 820, 6: 820 }[months] ?? 900}px` } as CSSProperties}>
+    <section ref={attach} className={`grid-pane projects${months === 1 ? ' one' : ''}${sliding ? ' sliding' : ''}`} aria-label="Projektplantafel" style={{ '--wide': `${{ 1: 900, 3: 820, 6: 820 }[months] ?? 900}px` } as CSSProperties}>
       {head(label)}
       {error && <Failed text={error} retry={retry} />}
       {!error && (!projects || !tasks || !bookings) ? <Loading rows={8} /> : body}
@@ -124,6 +125,7 @@ export function ProjectBoard({ from, to, months, mode, projects, tasks: saved, b
         {mode === 'projects' && <li><svg className="pj-key-link" viewBox="0 0 26 12" aria-hidden="true"><path d="M0,6H18" /><path className="tip" d="M17,1L25,6L17,11Z" /></svg>Beginnt erst danach</li>}
         <li><WarningRegular className="pj-warn" />Überschneidung, Klick öffnet den Tag</li>
         {mode === 'projects' && <li>Balken ziehen verschiebt die Tätigkeit samt Nachfolgern</li>}
+        <li>Freie Fläche ziehen verschiebt den Zeitraum</li>
         {mode === 'projects' && tasks?.some((t) => !t.after) && <li className="pj-warn-text">Abhängigkeiten konnten nicht geladen werden</li>}
       </ul>
       {tip}
@@ -163,9 +165,10 @@ export function ProjectBoard({ from, to, months, mode, projects, tasks: saved, b
   }
 
   const ofProject = groupBy(tasks ?? [], (t) => t.projectId);
-  const inWindow = (p: Project) => !!p.start && !!p.end && seen(parseDay(p.start), addDays(parseDay(p.end), 1));
+  // Laufende und kommende zuerst. Am sichtbaren Zeitraum darf die Reihenfolge nicht hängen, sonst springen die Zeilen beim Schieben.
+  const today = startOfDay(new Date()), ahead = (p: Project) => !!p.start && !!p.end && parseDay(p.end) >= today;
   const rows = (projects ?? []).filter((p) => match(`${p.name} ${p.number} ${p.account?.name ?? ''} ${(ofProject.get(p.id) ?? []).map((t) => t.title).join(' ')}`))
-    .sort((a, b) => Number(inWindow(b)) - Number(inWindow(a)) || (a.start ?? '9').localeCompare(b.start ?? '9') || a.name.localeCompare(b.name, 'de'));
+    .sort((a, b) => Number(ahead(b)) - Number(ahead(a)) || (a.start ?? '9').localeCompare(b.start ?? '9') || a.name.localeCompare(b.name, 'de'));
   return pane(<>{search('Projekte durchsuchen')}<button className="btn small" onClick={() => onProject()}><AddRegular />Projekt</button></>,
     rows.length === 0 ? <Empty title={q ? 'Kein Projekt passt zur Suche' : 'Noch kein Projekt'}>{q ? undefined : 'Lege ein Projekt an und plane darin Arbeitsaufträge und Serviceaktivitäten über Wochen und Monate.'}</Empty> : rows.map((p) => {
       const list = ofProject.get(p.id) ?? [], open = !closed.includes(p.id), all = list.flatMap((t) => t.bookings);

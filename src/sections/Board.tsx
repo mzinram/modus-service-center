@@ -13,6 +13,7 @@ import { BatchDialog } from '../board/BatchDialog';
 import { TeamDialog } from '../board/TeamDialog';
 import { KindIcon } from '../board/KindIcon';
 import { addDays, atHour, chain, crewText, dayTeams, itemId, kindOf, spanText, type Kind, isoDay, MIN, monday, movable, sameDay, spanOf, startOfDay } from '../board/plan';
+import { usePan } from '../board/usePan';
 import { TourPlanner, type Draft } from '../board/TourPlanner';
 import { TourWeek } from '../board/TourWeek';
 import type { Absence, Booking, DayTeam, Project, ProjectTask, Requirement, Resource } from '../types';
@@ -57,6 +58,10 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
   // Verschieben im Projekt, das noch bestätigt werden muss
   const [shifting, setShifting] = useState<{ plan: ShiftPlan; tasks: ProjectTask[] }>();
   const [date, setDate] = useState(() => startOfDay(day ? new Date(day) : new Date()));
+  // Von Hand verschobene Zeitachse: erster Tag und Zahl der Tage, Stunden am Tag, und beim Schieben der angebrochene Tag
+  const [origin, setOrigin] = useState<{ from: Date; count: number }>();
+  const [slide, setSlide] = useState(0);
+  const [part, setPart] = useState(0);
   const [q, setQ] = useState('');
   const [rq, setRq] = useState('');
   const [drag, setDrag] = useState<Drag>();
@@ -79,21 +84,60 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
   const [teamEdit, setTeamEdit] = useState<{ team?: DayTeam; day?: Date; preset: string[] }>();
   const moved = useRef(false);
 
+  const unslide = () => { setOrigin(undefined); setSlide(0); setPart(0); };
+  const goTo = (d: Date) => { setDate(startOfDay(d)); unslide(); };
+  const switchTo = (v: View) => { setView(v); unslide(); };
   const single = view === 'day' || view === 'map';
-  const from = single ? date : byProject ? new Date(date.getFullYear(), date.getMonth(), 1) : monday(date);
-  const days = Array.from({ length: single ? 1 : byProject ? Math.round((new Date(from.getFullYear(), from.getMonth() + months, 1).getTime() - from.getTime()) / 86400_000) : 7 }, (_, i) => addDays(from, i));
-  const range = `${from.toISOString()}|${addDays(from, days.length).toISOString()}`;
+  const from = single ? date : origin?.from ?? (byProject ? new Date(date.getFullYear(), date.getMonth(), 1) : monday(date));
+  const count = single ? 1 : origin?.count ?? (byProject ? Math.round((new Date(from.getFullYear(), from.getMonth() + months, 1).getTime() - from.getTime()) / 86400_000) : 7);
+  const days = Array.from({ length: count }, (_, i) => addDays(from, i));
+  // Beim Schieben ragt rechts ein weiterer Tag herein
+  const cols = part ? [...days, addDays(from, count)] : days;
+  const span: Hours = [hours[0] + slide, hours[1] + slide];
+  const seenFrom = view === 'day' ? Math.min(from.getTime(), atHour(date, span[0]).getTime()) : from.getTime();
+  const seenTo = view === 'day' ? Math.max(addDays(from, 1).getTime(), atHour(date, span[1]).getTime()) : addDays(from, cols.length).getTime();
+
+  // Die Nachbarzeiträume gleich mitladen, damit beim Schieben keine leeren Flächen erscheinen
+  const [loadFrom, loadTo] = (byProject ? [new Date(from.getFullYear(), from.getMonth() - 1, 1), new Date(from.getFullYear(), from.getMonth() + months + 2, 1)] : [addDays(monday(from), -7), addDays(monday(from), 21)]).map((d) => d.toISOString());
+  const range = `${loadFrom}|${loadTo}`;
+  /** Der vorige Stand gilt weiter, wenn er den Ausschnitt abdeckt */
+  const whole = <T,>(l: { data?: T[]; stale?: { key: string; data?: T[] } }) => {
+    if (l.data || !l.stale?.data) return l.data;
+    const [a, b] = l.stale.key.split('|').map((x) => Date.parse(x));
+    return a <= seenFrom && b >= seenTo ? l.stale.data : undefined;
+  };
+  const inView = (x: { start: string; end: string }) => Date.parse(x.start) < seenTo && Date.parse(x.end) > seenFrom;
 
   const res = useLoad(() => data.resources(), 'resources');
-  const books = useLoad(() => data.bookings(from.toISOString(), addDays(from, days.length).toISOString()), range, true);
-  const off = useLoad(() => data.absences(from.toISOString(), addDays(from, days.length).toISOString()), `off-${range}`);
-  const groups = useLoad(() => data.memberships(from.toISOString(), addDays(from, days.length).toISOString()), `g-${range}`, true);
+  const bookLoad = useLoad(() => data.bookings(loadFrom, loadTo), range, true), offLoad = useLoad(() => data.absences(loadFrom, loadTo), range), groupLoad = useLoad(() => data.memberships(loadFrom, loadTo), range, true);
+  const allBooks = whole(bookLoad), allOff = whole(offLoad);
+  const books = { ...bookLoad, data: allBooks?.filter(inView) }, off = { data: allOff?.filter(inView) }, groups = { ...groupLoad, data: whole(groupLoad) };
+
+  const grip = useRef({ date, from, count, slide, origin });
+  const { attach, active: sliding } = usePan({
+    units: view === 'day' ? hours[1] - hours[0] : count,
+    start: () => { grip.current = { date, from, count, slide, origin }; },
+    move: (u) => slideTo(u),
+    stop: (u) => { slideTo(u); if (!u) { setDate(grip.current.date); setOrigin(grip.current.origin); } },
+  });
+  const slideTo = (u: number) => {
+    const g = grip.current;
+    if (view === 'day') {
+      // Es gilt der Tag, der in der Mitte liegt
+      const h = g.slide + u, over = Math.floor((h + (hours[0] + hours[1]) / 2) / 24);
+      setDate(addDays(g.date, over)); setSlide(h - over * 24);
+      return;
+    }
+    const n = Math.floor(u);
+    setOrigin({ from: addDays(g.from, n), count: g.count }); setDate(addDays(byProject ? g.from : g.date, n)); setPart(u - n);
+  };
+
   const reqs = useLoad(() => data.requirements(), 'requirements', true);
   const projects = useLoad(() => data.projects(), 'projects', true);
   const tasks = useLoad(() => (byProject ? data.projectTasks() : Promise.resolve(undefined)), `tasks-${byProject}`, true);
   const jump = useLoad(() => (focus && !day ? data.bookingDate(focus) : Promise.resolve(undefined)), focus ?? '-');
   const [jumped, setJumped] = useState<string>();
-  if (jump.data && focus && jumped !== focus) { setJumped(focus); setView('day'); setDate(startOfDay(new Date(jump.data))); }
+  if (jump.data && focus && jumped !== focus) { setJumped(focus); switchTo('day'); setDate(startOfDay(new Date(jump.data))); }
 
   const projectOf = (x: Pick<Booking, 'project'>) => projects.data?.find((p) => p.id === x.project?.id);
   const hasBooking = (r: Resource) => !!books.data?.some((b) => b.resourceId === r.id);
@@ -112,7 +156,7 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
   const found = (t: DayTeam) => `${t.name} ${crewText(t)}`.toLowerCase().includes(q.toLowerCase());
   const showTeams = !show || show === 'person' || show === 'people';
   const teamRows = view === 'day' && showTeams ? teams.filter(found) : [];
-  const weekTeams = view === 'week' && showTeams ? days.map(teamsOn) : [];
+  const weekTeams = view === 'week' && showTeams ? cols.map(teamsOn) : [];
   const weekRows = [...new Map(weekTeams.flat().filter(found).map((t) => [t.id, t])).keys()].map((id) => weekTeams.map((day) => day.find((t) => t.id === id)));
   const inTeam = new Set([...teamRows.flatMap((t) => [t.id, ...t.members.map((m) => m.person.id)]), ...weekRows.map((w) => w.find(Boolean)!.id)]);
   const rows = shownRes.filter((r) => !inTeam.has(r.id));
@@ -122,7 +166,7 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
 
   const plan = (who: string, start: Date, list = batchReqs) => {
     const people = peopleOf(who, start);
-    return chain(list, start, people, res.data?.find((r) => r.id === people[0])?.home, books.data ?? [], off.data ?? []);
+    return chain(list, start, people, res.data?.find((r) => r.id === people[0])?.home, allBooks ?? [], allOff ?? []);
   };
   /** Plant mehrere Aufträge nacheinander ein. */
   const saveBatch = async (list: Requirement[], who: string, start: Date) => {
@@ -153,8 +197,8 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
       people = own;
     } else if (team && item.booking) { notify('Der Termin gehört zu einer einzelnen Person. Storniere ihn und plane den Auftrag dann für das Team ein.', 'error'); return false; }
     const ownIds = [item.booking?.id, ...(mates?.map((m) => m.id) ?? [])];
-    const away = off.data?.some((a) => people.includes(a.resourceId) && new Date(a.start) < end && new Date(a.end) > start);
-    const clash = books.data?.some((b) => people.includes(b.resourceId) && !ownIds.includes(b.id) && new Date(b.start) < end && new Date(b.end) > start);
+    const away = allOff?.some((a) => people.includes(a.resourceId) && new Date(a.start) < end && new Date(a.end) > start);
+    const clash = allBooks?.some((b) => people.includes(b.resourceId) && !ownIds.includes(b.id) && new Date(b.start) < end && new Date(b.end) > start);
     if (await run(() => (item.req ? data.book(item.req, team ?? resourceId, start, end, travel) : data.moveBooking(item.booking, resourceId, start, end, travel)))) {
       notify(`${item.req ? 'Eingeplant' : 'Verschoben'}: ${fmtDate(start)}, ${fmtTime(start)} bis ${fmtTime(end)} Uhr${clash ? '. Achtung, es gibt eine Überschneidung.' : away ? '. Achtung, die Ressource ist dann abwesend.' : apart ? '. Achtung, die Personen sind an diesem Tag kein Team.' : ''}`);
       if ((item.req ?? item.booking).project) void checkOrder(item, start, end);
@@ -209,7 +253,7 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
   };
   const timeAt = (cell: HTMLElement, x: number) => {
     const r = cell.getBoundingClientRect();
-    return new Date(atHour(date, hours[0]).getTime() + Math.min(Math.max((x - r.left) / r.width, 0), 1) * (hours[1] - hours[0]) * 60 * MIN);
+    return new Date(atHour(date, span[0]).getTime() + Math.min(Math.max((x - r.left) / r.width, 0), 1) * (span[1] - span[0]) * 60 * MIN);
   };
   const snap = (t: number) => new Date(Math.round(t / (BOARD.snapMinutes * MIN)) * BOARD.snapMinutes * MIN);
 
@@ -260,14 +304,19 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
   }, [dragging]);
   const open = (item: Item) => { if (!moved.current) setEdit(item); };
 
-  const planTour = (resourceId: string | undefined, id?: string, day?: Date) => { setDriver(resourceId); setTourId(id); if (id) setDraft({ ctx: '' }); if (day) setDate(startOfDay(day)); setView('map'); };
-  const turn = (dir: number) => setDate(byProject ? new Date(from.getFullYear(), from.getMonth() + dir * (months > 3 ? 3 : 1), 1) : addDays(date, dir * (single ? 1 : 7)));
+  const planTour = (resourceId: string | undefined, id?: string, day?: Date) => { setDriver(resourceId); setTourId(id); if (id) setDraft({ ctx: '' }); if (day) setDate(startOfDay(day)); switchTo('map'); };
+  const turn = (dir: number) => {
+    if (single) goTo(addDays(date, dir));
+    // Nach dem Schieben führt Zurück erst an den Anfang des angebrochenen Monats
+    else if (byProject) goTo(new Date(from.getFullYear(), from.getMonth() + (dir < 0 && from.getDate() > 1 ? 0 : dir * (months > 3 ? 3 : 1)), 1));
+    else { setDate(addDays(date, dir * 7)); if (origin) setOrigin({ ...origin, from: addDays(origin.from, dir * 7) }); }
+  };
   const task = byProject ? tasks.data?.find((t) => t.id === taskOpen?.id) : undefined, taskProject = projects.data?.find((p) => p.id === task?.projectId);
   const openDay = (day: Date, item?: string) => { setTaskOpen(undefined); go({ to: 'board', itemId: item, day: day.toISOString() }); };
   const monthText = (d: Date) => d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   const title = single
     ? date.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
-    : byProject ? (months === 1 ? monthText(from) : `${monthText(from)} bis ${monthText(days[days.length - 1])}`) : `${fmtDate(days[0])} bis ${fmtDate(days[6])}`;
+    : byProject ? (monthText(from) === monthText(days[days.length - 1]) ? monthText(from) : `${monthText(from)} bis ${monthText(days[days.length - 1])}`) : `${fmtDate(days[0])} bis ${fmtDate(days[days.length - 1])}`;
 
   return (<Projects.Provider value={projects.data ?? []}>
     <section id={byProject ? 'projects' : 'board'} className={`band board${drag?.active ? ' is-dragging' : ''}`} aria-labelledby={byProject ? 'projects-h' : 'board-h'}>
@@ -275,21 +324,21 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
         <h2 id={byProject ? 'projects-h' : 'board-h'}>{byProject ? 'Projekte' : 'Plantafel'}</h2>
         <div className="date-nav">
           <button className="icon-btn" onClick={() => turn(-1)} aria-label="Zurück"><ChevronLeftRegular /></button>
-          <button className="btn" onClick={() => setDate(startOfDay(new Date()))}>Heute</button>
+          <button className="btn" onClick={() => goTo(new Date())}>Heute</button>
           <button className="icon-btn" onClick={() => turn(1)} aria-label="Weiter"><ChevronRightRegular /></button>
-          <input type="date" aria-label="Datum wählen" value={isoDay(date)} onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T00:00`))} />
+          <input type="date" aria-label="Datum wählen" value={isoDay(date)} onChange={(e) => e.target.value && goTo(new Date(`${e.target.value}T00:00`))} />
           <strong>{title}</strong>
         </div>
-        {!byProject && <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{name}</button>)}</div>}
+        {!byProject && <div className="tabs push" role="tablist">{VIEWS.map(([v, name]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => switchTo(v)}>{name}</button>)}</div>}
         <button className={`icon-btn${byProject ? ' push' : ''}`} onClick={refresh} aria-label="Aktualisieren" title="Aktualisieren"><ArrowClockwiseRegular /></button>
         {view !== 'tours' && <div className="board-tools">
           {byProject ? <>
             <div className="tabs kind-switch" role="group" aria-label="Projekte ordnen">{([['projects', 'Nach Projekt'], ['people', 'Nach Person']] as const).map(([m, name]) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{name}</button>)}</div>
-            <div className="tabs kind-switch push" role="group" aria-label="Zeitraum">{MONTHS.map((m) => <button key={m} aria-pressed={months === m} onClick={() => setMonths(m)}>{m === 1 ? '1 Monat' : `${m} Monate`}</button>)}</div>
+            <div className="tabs kind-switch push" role="group" aria-label="Zeitraum">{MONTHS.map((m) => <button key={m} aria-pressed={months === m} onClick={() => { setMonths(m); unslide(); }}>{m === 1 ? '1 Monat' : `${m} Monate`}</button>)}</div>
           </> : <div className="tabs kind-switch" role="group" aria-label="Was die Plantafel zeigt">{KINDS.map(([k, name, icon]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{icon}{name}</button>)}</div>}
           {(view === 'day' || view === 'week' || (byProject && mode === 'people')) && <select className={byProject ? undefined : 'push'} aria-label="Ressourcen anzeigen" value={show} onChange={(e) => setShow(e.target.value)}><option value="person">Nur Benutzer</option><option value="people">Interne und externe Personen</option><option value="external">Nur Externe</option><option value="">Alle Ressourcen</option><option value="booked">Mit Buchungen</option><option value="free">Ohne Buchungen</option>{kinds.map((k) => <option key={k} value={k}>Nur {k}</option>)}</select>}
           {view === 'day' && <>
-            <label className="check"><input type="checkbox" checked={hours === FULLDAY} onChange={(e) => setHours(e.target.checked ? FULLDAY : WORKDAY)} />24 Std.</label>
+            <label className="check"><input type="checkbox" checked={hours === FULLDAY} onChange={(e) => { setHours(e.target.checked ? FULLDAY : WORKDAY); setSlide(0); }} />24 Std.</label>
             <button className="icon-btn" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)} aria-label="Zeitachse verkleinern"><ZoomOutRegular /></button>
             <button className="icon-btn" disabled={zoom >= 4} onClick={() => setZoom(zoom + 0.5)} aria-label="Zeitachse vergrößern"><ZoomInRegular /></button></>}
         </div>}
@@ -297,9 +346,9 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
 
       {view === 'map' && <TourPlanner date={date} resources={res.data ?? []} bookings={books.data} reqs={openReqs} absences={off.data ?? []} error={res.error ?? books.error ?? reqs.error} retry={() => { res.reload(); books.reload(); reqs.reload(); }}
         resourceId={driver} onResource={setDriver} tourId={tourId} onTour={setTourId} draft={draft} setDraft={setDraft} openItem={setEdit} focus={focus} />}
-      {byProject && <ProjectBoard from={from} to={addDays(from, days.length)} months={months} mode={mode} projects={projects.data} tasks={tasks.data} bookings={books.data} absences={off.data ?? []} resources={mode === 'people' ? shownRes : res.data ?? []}
+      {byProject && <ProjectBoard attach={attach} sliding={sliding} part={part} days={count} from={from} to={addDays(from, cols.length)} months={months} mode={mode} projects={projects.data} tasks={tasks.data} bookings={books.data} absences={off.data ?? []} resources={mode === 'people' ? shownRes : res.data ?? []}
         error={projects.error ?? tasks.error ?? books.error ?? res.error} retry={() => { projects.reload(); tasks.reload(); books.reload(); res.reload(); }}
-        onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={(d) => setDate(startOfDay(d))} pending={shifting?.plan} onShift={propose} />}
+        onProject={(project) => setProjectEdit({ project })} onNewTask={setTaskNew} onTask={(t, plan) => setTaskOpen({ id: t.id, plan })} onDay={openDay} onMonth={goTo} pending={shifting?.plan} onShift={propose} />}
       {shifting && <ShiftDialog plan={shifting.plan} tasks={shifting.tasks} projects={projects.data ?? []} onClose={() => setShifting(undefined)} />}
       {projectEdit && <ProjectDialog project={projectEdit.project} onClose={() => setProjectEdit(undefined)} />}
       {taskNew && <TaskForm project={taskNew} tasks={tasks.data?.filter((t) => t.projectId === taskNew.id) ?? []} onClose={() => setTaskNew(undefined)} onCreated={(id, plan) => { setTaskNew(undefined); if (plan) setTaskOpen({ id, plan }); }} />}
@@ -326,13 +375,13 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
           <p className="muted small-text">Auf die Tafel ziehen oder anklicken. Angehakte Aufträge lassen sich zusammen einplanen.</p>
         </section>}
 
-        <section className={`grid-pane ${view}${kind === 'all' ? '' : ` only-${kind}`}`} aria-label="Plantafel" style={{ '--wide': view === 'day' ? `${(hours[1] - hours[0]) * 55 * zoom}px` : '770px' } as CSSProperties}>
+        <section ref={attach} className={`grid-pane ${view}${kind === 'all' ? '' : ` only-${kind}`}${sliding ? ' sliding' : ''}${part ? ' between' : ''}`} aria-label="Plantafel" style={{ '--part': part, '--wide': view === 'day' ? `${(hours[1] - hours[0]) * 55 * zoom}px` : '770px' } as CSSProperties}>
           <div className="grid-head">
             <div className="res-cell"><input type="search" aria-label="Ressourcen filtern" placeholder="Suchen" value={q} onChange={(e) => setQ(e.target.value)} />
               <button className="btn small" disabled={!res.data || !groups.data} aria-label="Team bilden" title={groups.error ?? 'Team für einen Tag oder Zeitraum bilden'} onClick={() => setTeamEdit({ preset: [] })}><PeopleAddRegular />Team</button></div>
             {view === 'day'
-              ? <div className="hours">{Array.from({ length: hours[1] - hours[0] }, (_, i) => hours[0] + i).map((h) => <span key={h}>{String(h).padStart(2, '0')}:00</span>)}</div>
-              : days.map((d) => <button key={d.getTime()} className={`day-head${sameDay(d, new Date()) ? ' today' : ''}`} onClick={() => { setDate(d); setView('day'); }}>{d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}</button>)}
+              ? <HourScale date={date} hours={span} />
+              : cols.map((d) => <button key={d.getTime()} className={`day-head${sameDay(d, new Date()) ? ' today' : ''}`} onClick={() => { goTo(d); setView('day'); }}>{d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}</button>)}
           </div>
           {(res.error || books.error) && <Failed text={(res.error ?? books.error)!} retry={() => { res.reload(); books.reload(); }} />}
           {res.loading && <Loading rows={8} />}
@@ -341,15 +390,15 @@ export function Board({ focus, day, byProject = false }: { focus?: string; day?:
           {teamRows.map((t) => {
             const people = peopleOf(t.id), lead = res.data?.find((r) => r.id === people[0]);
             return <div key={t.id} className="team-block" role="group" aria-label={t.name}>
-              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={hours} off={[]} bookings={jointOf(people)} drag={drag} begin={begin} open={open} focus={focus}
+              <DayRow r={{ id: t.id, name: t.name, color: lead?.color ?? '#5e7198' }} date={date} hours={span} off={[]} bookings={jointOf(people)} drag={drag} begin={begin} open={open} focus={focus}
                 head={<div className="res-cell team" onDragOver={(e) => !t.fixed && e.preventDefault()} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (!t.fixed && res.data?.some((r) => r.id === id)) setTeamEdit({ team: t, preset: [id] }); }}>
                   <PeopleTeamRegular /><span><strong>{t.name}</strong><small title={crewText(t)}>{crewText(t)}</small>{!t.fixed && addDays(new Date(t.start), 1) < new Date(t.end) && <small title={spanText(new Date(t.start), new Date(t.end))}>bis {fmtDate(addDays(new Date(t.end), -1))}</small>}</span><button className="icon-btn small" onClick={() => setTeamEdit({ team: t, preset: [] })} aria-label={`${t.name} bearbeiten`} title="Team bearbeiten"><EditRegular /></button></div>} />
-              {people.flatMap((id) => res.data?.find((r) => r.id === id) ?? []).map((r) => <DayRow key={r.id} r={r} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
+              {people.flatMap((id) => res.data?.find((r) => r.id === id) ?? []).map((r) => <DayRow key={r.id} r={r} date={date} hours={span} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
             </div>; })}
-          {weekRows.map((w) => <TeamWeekRow key={w.find(Boolean)!.id} week={w} days={days} color={res.data?.find((r) => r.id === w.find(Boolean)!.members[0].person.id)?.color} bookingsOf={(t) => jointOf(t.members.map((m) => m.person.id))} onEdit={(team, day) => setTeamEdit({ team, day, preset: [] })} drag={drag} begin={begin} open={open} focus={focus} />)}
+          {weekRows.map((w) => <TeamWeekRow key={w.find(Boolean)!.id} week={w} days={cols} color={res.data?.find((r) => r.id === w.find(Boolean)!.members[0].person.id)?.color} bookingsOf={(t) => jointOf(t.members.map((m) => m.person.id))} onEdit={(team, day) => setTeamEdit({ team, day, preset: [] })} drag={drag} begin={begin} open={open} focus={focus} />)}
           {rows.map((r) => view === 'day'
-            ? <DayRow key={r.id} r={r} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} date={date} hours={hours} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />
-            : <WeekRow key={r.id} r={r} days={days} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} teamOn={(d) => teamsOn(d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
+            ? <DayRow key={r.id} r={r} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} date={date} hours={span} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} onTour={() => planTour(r.id)} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />
+            : <WeekRow key={r.id} r={r} days={cols} onJoin={r.person && groups.data ? (id) => setTeamEdit({ preset: [r.id, id] }) : undefined} teamOn={(d) => teamsOn(d).find((t) => t.members.some((m) => m.person.id === r.id))?.name} off={off.data?.filter((a) => a.resourceId === r.id) ?? []} bookings={books.data?.filter((b) => b.resourceId === r.id) ?? []} drag={drag} begin={begin} open={open} focus={focus} />)}
         </section>
       </div>}
 
@@ -389,12 +438,24 @@ const useProjectOf = () => { const all = useContext(Projects); return (b: Bookin
 const projectLine = (p?: Project) => (p ? `Projekt ${p.name}\n` : '');
 const kindName = (b: Booking) => ({ order: 'Arbeitsauftrag ', service: 'Serviceaktivität ' })[kindOf(b)!] ?? '';
 
+/** Tageswechsel im Ausschnitt */
+const midnights = (date: Date, hours: Hours) => [0, 1].map((n) => addDays(date, n)).filter((d) => d > atHour(date, hours[0]) && d < atHour(date, hours[1]));
+function HourScale({ date, hours }: { date: Date; hours: Hours }) {
+  const n = hours[1] - hours[0], first = Math.floor(hours[0]), part = hours[0] - first;
+  return <div className="hours">{Array.from({ length: n + (part ? 1 : 0) }, (_, i) => first + i).map((h, i) => <span key={h} style={{ flex: `0 0 ${100 / n}%`, marginLeft: i ? undefined : `${(-part / n) * 100}%` }}>
+    {h % 24 || h === hours[0] ? `${String((h + 24) % 24).padStart(2, '0')}:00` : <b>{atHour(date, h).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}</b>}</span>)}</div>;
+}
+
 function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTour, onJoin, head }: RowProps & { date: Date; hours: Hours; onTour?: () => void; onJoin?: (id: string) => void; head?: ReactNode }) {
   const zero = atHour(date, hours[0]).getTime();
   const pos = (t: number) => Math.min(Math.max((t - zero) / MIN / ((hours[1] - hours[0]) * 60), 0), 1) * 100;
   // Überschneidungen in eigene Spuren legen
   const lanes: number[] = [];
-  const placed = [...bookings].sort((a, b) => a.start.localeCompare(b.start)).map((b) => {
+  const end = atHour(date, hours[1]).getTime(), day = date.getTime(), next = addDays(date, 1).getTime();
+  const touches = (x: { start: string; end: string }, a: number, b: number) => Date.parse(x.start) < b && Date.parse(x.end) > a;
+  // Ohne Verschieben stehen Termine vor und nach der Arbeitszeit am Rand, damit sie nicht untergehen
+  const own = bookings.filter((b) => touches(b, day, next)), inside = zero >= day && end <= next ? own : bookings.filter((b) => touches(b, zero, end));
+  const placed = inside.sort((a, b) => a.start.localeCompare(b.start)).map((b) => {
     const start = Date.parse(b.start), end = Date.parse(b.end);
     let lane = lanes.findIndex((t) => t <= start);
     if (lane < 0) lane = lanes.push(0) - 1;
@@ -407,12 +468,13 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
   const now = new Date();
   return (
     <div className="grid-row">
-      {head ?? <ResCell r={r} bookings={bookings} days={[date]} onTour={onTour} onJoin={onJoin} />}
-      <div className={`day-track${target ? ' over' : ''}`} data-cell={r.id} style={{ height: 10 + n * 46, '--hours': hours[1] - hours[0] } as CSSProperties}>
-        {sameDay(date, now) && now.getHours() >= hours[0] && now.getHours() < hours[1] && <span className="now" style={{ left: `${pos(now.getTime())}%` }} />}
-        {off.map((a) => { const s = spanOf(a), left = pos(s.start); return <span key={a.id} className="absent" style={{ left: `${left}%`, width: `${pos(s.end) - left}%` }}>{a.name}</span>; })}
+      {head ?? <ResCell r={r} bookings={own} days={[date]} onTour={onTour} onJoin={onJoin} />}
+      <div className={`day-track${target ? ' over' : ''}`} data-cell={r.id} style={{ height: 10 + n * 46, '--hours': hours[1] - hours[0], backgroundPositionX: `${(-(hours[0] - Math.floor(hours[0])) / (hours[1] - hours[0] - 1)) * 100}%` } as CSSProperties}>
+        {midnights(date, hours).map((d) => <span key={d.getTime()} className="day-line" style={{ left: `${pos(d.getTime())}%` }} />)}
+        {now.getTime() >= zero && now.getTime() < end && <span className="now" style={{ left: `${pos(now.getTime())}%` }} />}
+        {off.filter((a) => spanOf(a).start < end && spanOf(a).end > zero).map((a) => { const s = spanOf(a), left = pos(s.start); return <span key={a.id} className="absent" style={{ left: `${left}%`, width: `${pos(s.end) - left}%` }}>{a.name}</span>; })}
         {placed.map(({ b, lane, left, width, travel }) => (
-          <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`}
+          <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`} data-move={movable(b) || undefined}
             style={{ left: `${left}%`, width: `max(${width}%, 22px)`, top: 5 + lane * 46, borderLeftColor: r.color }}
             title={`${projectLine(projectOf(b))}${kindName(b)}${b.name}, ${fmtTime(b.start)} bis ${fmtTime(b.end)} Uhr, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.travel ? `\nAnfahrt ${fmtDuration(b.travel)}` : ''}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
             onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
@@ -429,7 +491,7 @@ function DayRow({ r, date, hours, off, bookings, drag, begin, open, focus, onTou
 function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn, onJoin }: RowProps & { days: Date[]; teamOn: (d: Date) => string | undefined; onJoin?: (id: string) => void }) {
   return (
     <div className="grid-row">
-      <ResCell r={r} bookings={bookings} days={days} onJoin={onJoin} />
+      <ResCell r={r} bookings={bookings} days={days.slice(0, 7)} onJoin={onJoin} />
       {days.map((d) => {
         const next = addDays(d, 1);
         const over = drag?.target?.resourceId === r.id && sameDay(drag.target.start, d);
@@ -448,7 +510,7 @@ function WeekRow({ r, days, off, bookings, drag, begin, open, focus, teamOn, onJ
 function WeekBookings({ day, color, bookings, drag, begin, open, focus }: Omit<RowProps, 'r' | 'off'> & { day: Date; color: string }) {
   const projectOf = useProjectOf();
   return bookings.filter((b) => new Date(b.start) < addDays(day, 1) && new Date(b.end) > day).map((b) => (
-    <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`} style={{ borderLeftColor: color }}
+    <button key={b.id} className={`booking ${phaseClass(b)}${drag?.booking?.id === b.id ? ' moving' : ''}${focus && itemId(b) === focus ? ' focus' : ''}`} data-move={movable(b) || undefined} style={{ borderLeftColor: color }}
       title={`${projectLine(projectOf(b))}${kindName(b)}${b.name}, ${b.statusName ?? ''}\n${[b.account, b.city].filter(Boolean).join(', ')}${b.mates?.length ? `\nIm Team mit ${b.mates.map((m) => m.name).join(', ')}` : ''}`}
       onPointerDown={movable(b) ? (e) => begin(e, { booking: b }) : undefined} onClick={() => open({ booking: b })}>
       <strong>{sameDay(new Date(b.start), day) ? fmtTime(b.start) : 'weiter'}</strong><KindIcon item={b} /><span>{b.project?.task ?? b.name}</span>{projectOf(b) && <i className="pj-stripe" style={{ background: projectOf(b)!.color }} />}

@@ -6,7 +6,7 @@ import { roadMinutes } from './geo';
 export const MIN = 60_000;
 export const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-export const atHour = (d: Date, h: number) => { const x = startOfDay(d); x.setHours(h); return x; };
+export const atHour = (d: Date, h: number) => { const x = startOfDay(d); x.setHours(0, 0, 0, Math.round(h * 3600_000)); return x; };
 export const monday = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
 export const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

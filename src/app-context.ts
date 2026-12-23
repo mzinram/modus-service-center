@@ -44,7 +44,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string, live = false) {
   }, [key, tick, stamp]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const current = state.key === key;
-  return { data: current ? state.data : undefined, error: current ? state.error : undefined, loading: !current, reload };
+  return { data: current ? state.data : undefined, error: current ? state.error : undefined, loading: !current, reload, /** voriger Stand, solange der neue lädt */ stale: current ? undefined : state };
 }
 
 /** Führt eine Schreibaktion aus, sperrt doppelte Klicks und meldet Erfolg oder Fehler. */
